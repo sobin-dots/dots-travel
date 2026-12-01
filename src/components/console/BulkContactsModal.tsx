@@ -53,7 +53,7 @@ export function BulkContactsModal() {
 
   // Set of existing normalized phones in the current directory for live UI duplicate tagging
   const existingPhonesSet = new Set(
-    contactsList.map((c: any) => (c.phone ? c.phone.replace(/[\s\-\(\)]/g, '') : ''))
+    contactsList.map(c => (c.phone ? c.phone.replace(/[\s\-\(\)]/g, '') : ''))
   );
 
   const handleProcessFile = (selectedFile: File) => {
@@ -122,6 +122,7 @@ export function BulkContactsModal() {
           email: r.email,
           company: r.company,
           notes: r.notes,
+          destination: r.destination,
           source: r.source,
           campaign: r.campaign,
           preferredTravelMonth: r.preferredTravelMonth,
@@ -154,9 +155,9 @@ export function BulkContactsModal() {
       // Refresh directory immediately
       await fetchContacts();
       await fetchData();
-    } catch (err: any) {
+    } catch (err) {
       console.error('Import error:', err);
-      setErrorMessage(err.message || 'Error occurred during bulk contacts import');
+      setErrorMessage(err instanceof Error ? err.message : 'Error occurred during bulk contacts import');
     } finally {
       setUploading(false);
     }
@@ -170,7 +171,7 @@ export function BulkContactsModal() {
     existingPhonesSet.has(r.phone)
   ).length;
 
-  const netNewCount = validCandidates.length - existingInDirectoryCount;
+  const readyCount = validCandidates.length;
 
   return (
     <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -186,7 +187,7 @@ export function BulkContactsModal() {
                 Bulk Contacts Upload (CSV)
               </h3>
               <p className="text-xs text-zinc-400">
-                Import client contacts from spreadsheets into your verified dialing directory.
+                Import client contacts and travel enquiries. Existing customers are checked for matching destination and travel month.
               </p>
             </div>
           </div>
@@ -219,7 +220,7 @@ export function BulkContactsModal() {
                 </div>
                 <div className="p-3 bg-emerald-950/50 border border-emerald-800/50 rounded-lg">
                   <div className="text-lg font-bold text-emerald-400">+{uploadResult.importedCount}</div>
-                  <div className="text-[11px] text-emerald-300">Added to Directory</div>
+                  <div className="text-[11px] text-emerald-300">Enquiries Added</div>
                 </div>
                 <div className="p-3 bg-amber-950/40 border border-amber-800/40 rounded-lg">
                   <div className="text-lg font-bold text-amber-400">{uploadResult.skippedCount}</div>
@@ -311,7 +312,7 @@ export function BulkContactsModal() {
                       Drop your contacts CSV file here, or <span className="text-emerald-400 underline">browse</span>
                     </p>
                     <p className="text-[11px] text-zinc-500">
-                      Supports full name, phone (or mobile), email, preferred month of travel (YYYY-MM), tour type, number of children, special requirements, city, company and notes.
+                      Supports full name, phone (or mobile), email, destination, preferred month of travel (YYYY-MM), tour type, number of children, special requirements, city, company and notes.
                     </p>
                   </div>
                 )}
@@ -360,11 +361,11 @@ export function BulkContactsModal() {
                       Total: {parseResult.totalRows}
                     </span>
                     <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-emerald-950 text-emerald-400 border border-emerald-800/60 flex items-center gap-1">
-                      <Check className="w-3 h-3" /> Ready to Add: {netNewCount}
+                      <Check className="w-3 h-3" /> Valid rows: {readyCount}
                     </span>
                     {existingInDirectoryCount > 0 && (
                       <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-amber-950 text-amber-400 border border-amber-800/60 flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3" /> Existing (will skip): {existingInDirectoryCount}
+                        <AlertTriangle className="w-3 h-3" /> Existing customers (trip check on upload): {existingInDirectoryCount}
                       </span>
                     )}
                     {invalidRows.length > 0 && (
@@ -414,7 +415,7 @@ export function BulkContactsModal() {
                                   </span>
                                 ) : isAlreadyInDb ? (
                                   <span className="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-800/60 text-amber-400 font-mono text-[10px]">
-                                    Already Exists
+                                    Existing customer — trip checked on upload
                                   </span>
                                 ) : (
                                   <span className="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-800/60 text-emerald-400 font-mono text-[10px]">
@@ -460,7 +461,7 @@ export function BulkContactsModal() {
                 <>
                   <Upload className="w-3.5 h-3.5" />
                   <span>
-                    Import {netNewCount > 0 ? `${netNewCount} New Contacts` : 'Contacts'}
+                    Import {readyCount > 0 ? `${readyCount} Valid Rows` : 'Contacts'}
                   </span>
                 </>
               )}

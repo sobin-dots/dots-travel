@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { authenticateRequest } from '@/lib/api-auth';
 import { leadScope } from '@/lib/lead-access';
 import { createEnquiry } from '@/lib/lead-intake/service';
+import { DuplicateTripEnquiryError } from '@/lib/enquiry-duplicates';
 import { enquirySchema } from '@/lib/lead-intake/normalize';
 
 export const runtime = 'nodejs';
@@ -118,10 +119,17 @@ export async function POST(req: NextRequest) {
   const parsed = enquirySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message }, { status: 400 });
   const customSource = typeof body?.source === 'string' && body.source.trim() ? body.source.trim() : 'manual';
-  const lead = await db.$transaction(async tx => {
-    const created = await createEnquiry(tx, auth!.organizationId, customSource, parsed.data);
-    await tx.auditLog.create({ data: { organizationId: auth!.organizationId, actorUserId: auth!.userId, action: 'lead.create', targetType: 'Lead', targetId: created.id } });
-    return created;
-  });
-  return NextResponse.json({ lead }, { status: 201 });
+  try {
+    const lead = await db.$transaction(async tx => {
+      const created = await createEnquiry(tx, auth!.organizationId, customSource, parsed.data);
+      await tx.auditLog.create({ data: { organizationId: auth!.organizationId, actorUserId: auth!.userId, action: 'lead.create', targetType: 'Lead', targetId: created.id } });
+      return created;
+    });
+    return NextResponse.json({ lead }, { status: 201 });
+  } catch (error) {
+    if (error instanceof DuplicateTripEnquiryError) {
+      return NextResponse.json({ code: 'duplicate_enquiry', error: error.message }, { status: 409 });
+    }
+    throw error;
+  }
 }

@@ -173,6 +173,7 @@ Good Customer,9876543210,good@test.com`;
       expect(sample).toContain('Name,Phone,Email,Company,Notes');
       const parsed = parseContactsCSV(sample);
       expect(parsed.validRows.length).toBeGreaterThanOrEqual(4);
+      expect(parsed.validRows[0].destination).toBe('Maldives');
       expect(parsed.invalidRows.length).toBe(0);
     });
   });

@@ -51,7 +51,7 @@ export function parseCSVText(csvContent: string): string[][] {
   if (!csvContent) return [];
 
   // Remove UTF-8 Byte Order Mark (BOM) if present
-  let text = csvContent.replace(/^\uFEFF/, '');
+  const text = csvContent.replace(/^\uFEFF/, '');
 
   const rows: string[][] = [];
   let currentRow: string[] = [];
@@ -154,6 +154,7 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
   const emailIdx = findColumnIndex(rawHeaders, ['email', 'emailaddress', 'mail']);
   const companyIdx = findColumnIndex(rawHeaders, ['company', 'organization', 'agency', 'business', 'corp']);
   const notesIdx = findColumnIndex(rawHeaders, ['notes', 'remarks', 'comment', 'comments', 'description']);
+  const destinationIdx = findColumnIndex(rawHeaders, ['destination', 'traveldestination', 'destinationcity']);
   const monthIdx = findColumnIndex(rawHeaders, ['preferredtravelmonth', 'preferredmonthoftravel', 'travelmonth']);
   const tourIdx = findColumnIndex(rawHeaders, ['tourtype', 'typeoftour']);
   const childrenIdx = findColumnIndex(rawHeaders, ['numberofchildren', 'children', 'childrencount']);
@@ -181,7 +182,7 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
     const rawSource = cell(sourceIdx) || '';
     const rawCampaign = cell(campaignIdx) || '';
     const children = cell(childrenIdx);
-    const travel = ContactTravelFieldsSchema.safeParse({ preferredTravelMonth: cell(monthIdx), tourType: cell(tourIdx),
+    const travel = ContactTravelFieldsSchema.safeParse({ destination: cell(destinationIdx), preferredTravelMonth: cell(monthIdx), tourType: cell(tourIdx),
       numberOfChildren: children == null ? undefined : children === '' ? null : Number(children), specialRequirements: cell(requirementsIdx), city: cell(cityIdx) });
 
     let isValid = true;
@@ -241,11 +242,11 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
  */
 export function getSampleContactsCSV(): string {
   return [
-    'Name,Phone,Email,Source,Campaign,Company,Notes,Preferred month of travel,Tour type,Number of children,Special requirements,City',
-    'Aarav Sharma,+919876543210,aarav.sharma@example.com,Instagram,Summer Holiday 2027,Sharma Tours,Maldives enquiry,2027-04,Family,2,Vegetarian meals,Chennai',
-    'Priya Patel,9823456789,priya.patel@outlook.com,Facebook,Honeymoon Special,Patel & Co,Singapore enquiry,2027-05,Honeymoon,0,Private transfers,Ahmedabad',
-    'Vikram Malhotra,+919123456780,,YouTube,Europe Group Tours,Malhotra Enterprises,Family holiday,2027-01,Family,1,Accessible room,Delhi',
-    'Sneha Menon,09447123456,sneha.menon@gmail.com,LinkedIn,Corporate Getaway,,Boutique hotels,,Solo,0,,Kochi',
+    'Name,Phone,Email,Company,Notes,Destination,Preferred month of travel,Tour type,Number of children,Special requirements,City,Source,Campaign',
+    'Aarav Sharma,+919876543210,aarav.sharma@example.com,Sharma Tours,Maldives enquiry,Maldives,2027-04,Family,2,Vegetarian meals,Chennai,Instagram,Summer Holiday 2027',
+    'Priya Patel,9823456789,priya.patel@outlook.com,Patel & Co,Singapore enquiry,Singapore,2027-05,Honeymoon,0,Private transfers,Ahmedabad,Facebook,Honeymoon Special',
+    'Vikram Malhotra,+919123456780,,Malhotra Enterprises,Family holiday,Switzerland,2027-01,Family,1,Accessible room,Delhi,YouTube,Europe Group Tours',
+    'Sneha Menon,09447123456,sneha.menon@gmail.com,,Boutique hotels,Malaysia,,Solo,0,,Kochi,LinkedIn,Corporate Getaway',
   ].join('\r\n');
 }
 

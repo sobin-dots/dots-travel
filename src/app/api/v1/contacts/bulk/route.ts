@@ -4,6 +4,9 @@ import { db } from '@/lib/db';
 import { authenticateRequest, logAuditEvent } from '@/lib/api-auth';
 import { normalizePhoneNumber } from '@/lib/csv-parser';
 import { ContactTravelFieldsSchema, type ContactTravelFields } from '@/lib/contact-fields';
+import { DuplicateTripEnquiryError, findCustomerContacts, normalizeDestination, normalizeTravelMonth } from '@/lib/enquiry-duplicates';
+import { createEnquiry, lockAgency } from '@/lib/lead-intake/service';
+import { enquirySchema } from '@/lib/lead-intake/normalize';
 
 export const runtime = 'nodejs';
 
@@ -40,7 +43,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const seenInBatch = new Set<string>();
     const batchDuplicates: Array<{ name: string; phone: string; reason: string }> = [];
     const normalizedBatch: Array<ContactTravelFields & {
       name: string;
@@ -52,7 +54,7 @@ export async function POST(req: NextRequest) {
       campaign: string | null;
     }> = [];
 
-    // Step 1: Normalize and deduplicate within the incoming batch
+    // Step 1: Normalize and validate the incoming batch.
     for (const item of rawContacts) {
       const trimmedName = (item.name || '').trim();
       if (!trimmedName || trimmedName.length < 2) {
@@ -74,17 +76,6 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      if (seenInBatch.has(normalizedPhone)) {
-        batchDuplicates.push({
-          name: trimmedName,
-          phone: normalizedPhone,
-          reason: 'Duplicate phone number within this upload file',
-        });
-        continue;
-      }
-
-      seenInBatch.add(normalizedPhone);
-
       // Validate email format if provided
       const trimmedEmail = (item.email || '').trim();
       const validEmail = trimmedEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) ? trimmedEmail : null;
@@ -103,100 +94,72 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Step 2: Query database for existing contacts in this organization with these phone numbers
-    const phonesToCheck = normalizedBatch.map((c) => c.phone);
-    const existingInDb = await db.contact.findMany({
-      where: {
-        organizationId: auth!.organizationId,
-        phone: { in: phonesToCheck },
-      },
-      select: {
-        phone: true,
-        name: true,
-      },
-    });
-
-    const existingDbSet = new Map<string, string>();
-    for (const ex of existingInDb) {
-      if (ex.phone) existingDbSet.set(ex.phone, ex.name);
-    }
-
-    // Step 3: Fetch ALL staff members for round-robin assignment (including owner, admin, sales)
-    const staffMembers = await db.membership.findMany({
-      where: {
-        organizationId: auth!.organizationId,
-        role: { in: ['owner', 'admin', 'operator', 'sales'] },
-      },
-      select: {
-        userId: true,
-      },
-      orderBy: { createdAt: 'asc' },
-    });
-
-    // Step 4: Partition into to-insert vs skipped
-    const toInsert: Array<ContactTravelFields & {
-      id: string;
-      organizationId: string;
-      name: string;
-      phone: string;
-      email: string | null;
-      company: string | null;
-      notes: string | null;
-      assignedToId: string | null;
-      assignedAt: Date | null;
-      tags: string[];
-    }> = [];
-
     const skipped: Array<{ name: string; phone: string; reason: string }> = [...batchDuplicates];
 
-    let rrIndex = 0;
-    for (const contact of normalizedBatch) {
-      const existingName = existingDbSet.get(contact.phone);
-      if (existingName) {
-        skipped.push({
+    let importedCount = 0;
+    await db.$transaction(async tx => {
+      await lockAgency(tx, auth!.organizationId);
+      for (const contact of normalizedBatch) {
+        const matchingContacts = await findCustomerContacts(tx, auth!.organizationId, { phone: contact.phone, email: contact.email });
+        const hasTripDetails = !!normalizeDestination(contact.destination) && !!normalizeTravelMonth(contact.preferredTravelMonth);
+        if (matchingContacts.length > 1) {
+          skipped.push({
+            name: contact.name,
+            phone: contact.phone,
+            reason: 'Phone number and email match different customers',
+          });
+          continue;
+        }
+        if (matchingContacts.length && !hasTripDetails) {
+          skipped.push({
+            name: contact.name,
+            phone: contact.phone,
+            reason: `Already exists in directory (${matchingContacts[0].name})`,
+          });
+          continue;
+        }
+
+        const tags = [
+          ...(contact.source ? [`source:${contact.source.toLowerCase()}`] : []),
+          ...(contact.campaign ? [`campaign:${contact.campaign}`] : []),
+        ];
+        const enquiry = enquirySchema.parse({
+          submissionId: `bulk_${crypto.randomUUID()}`,
           name: contact.name,
           phone: contact.phone,
-          reason: `Already exists in directory (${existingName})`,
-        });
-      } else {
-        const assignedToId = staffMembers.length > 0
-          ? staffMembers[rrIndex % staffMembers.length].userId
-          : null;
-        rrIndex++;
-
-        const tags: string[] = [];
-        if (contact.source) tags.push(`source:${contact.source.toLowerCase()}`);
-        if (contact.campaign) tags.push(`campaign:${contact.campaign}`);
-
-        toInsert.push({
-          id: crypto.randomUUID(),
-          organizationId: auth!.organizationId,
-          name: contact.name,
-          phone: contact.phone,
-          email: contact.email,
-          company: contact.company,
-          notes: contact.notes,
-          destination: (contact as any).destination || null,
-          assignedToId,
-          assignedAt: assignedToId ? new Date() : null,
+          email: contact.email || undefined,
+          notes: contact.notes || undefined,
+          formId: 'bulk-upload',
+          formName: 'Bulk upload',
+          temperature: 'warm',
           tags,
-          preferredTravelMonth: contact.preferredTravelMonth,
-          tourType: contact.tourType,
-          numberOfAdults: (contact as any).numberOfAdults ?? null,
-          numberOfChildren: contact.numberOfChildren,
-          specialRequirements: contact.specialRequirements,
-          city: contact.city,
+          destination: contact.destination || undefined,
+          preferredTravelMonth: contact.preferredTravelMonth || undefined,
+          tourType: contact.tourType || undefined,
+          numberOfAdults: contact.numberOfAdults ?? undefined,
+          numberOfChildren: contact.numberOfChildren ?? undefined,
+          specialRequirements: contact.specialRequirements || undefined,
+          city: contact.city || undefined,
         });
-      }
-    }
 
-    // Step 5: Batch insert the new contacts
-    if (toInsert.length > 0) {
-      await db.contact.createMany({
-        data: toInsert,
-        skipDuplicates: true,
-      });
-    }
+        try {
+          const lead = await createEnquiry(tx, auth!.organizationId, 'bulk_upload', enquiry);
+          if (lead.contactId && (contact.company || contact.notes)) {
+            await tx.contact.update({
+              where: { id: lead.contactId },
+              data: {
+                ...(contact.company ? { company: contact.company } : {}),
+                ...(contact.notes ? { notes: contact.notes } : {}),
+              },
+            });
+          }
+          importedCount++;
+        } catch (error) {
+          if (!(error instanceof DuplicateTripEnquiryError)) throw error;
+          skipped.push({ name: contact.name, phone: contact.phone, reason: error.message });
+        }
+      }
+    }, { timeout: 60_000 });
 
     // Step 5: Audit log
     await logAuditEvent({
@@ -206,7 +169,7 @@ export async function POST(req: NextRequest) {
       targetType: 'Contact',
       metadata: {
         totalSubmitted: rawContacts.length,
-        importedCount: toInsert.length,
+        importedCount,
         skippedCount: skipped.length,
       },
     });
@@ -214,16 +177,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       api_id: `api_${crypto.randomBytes(8).toString('hex')}`,
       success: true,
-      importedCount: toInsert.length,
+      importedCount,
       skippedCount: skipped.length,
       totalSubmitted: rawContacts.length,
       skippedDetails: skipped.slice(0, 50), // Return sample of skipped reasons
-      message: `Successfully imported ${toInsert.length} contacts (${skipped.length} skipped).`,
+      message: `Successfully imported ${importedCount} enquiries (${skipped.length} skipped).`,
     });
-  } catch (err: any) {
+  } catch (err) {
     console.error('Bulk contacts import error:', err);
     return NextResponse.json(
-      { api_id: 'server_err', error: err.message || 'Internal server error processing bulk contacts' },
+      { api_id: 'server_err', error: err instanceof Error ? err.message : 'Internal server error processing bulk contacts' },
       { status: 500 }
     );
   }
