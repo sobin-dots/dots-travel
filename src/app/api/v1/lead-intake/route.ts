@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
 }
 
 const settingsSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('member'), membershipId: z.string().uuid(), receivesLeads: z.boolean(), availableForLeads: z.boolean() }),
+  z.object({ action: z.literal('member'), membershipId: z.string().uuid(), receivesLeads: z.boolean(), availableForLeads: z.boolean().optional() }),
   z.object({ action: z.literal('deadline'), minutes: z.number().int().min(1).max(10080) }),
   z.object({ action: z.literal('connection'), id: z.string().uuid(), enabled: z.boolean() }),
   z.object({ action: z.literal('retry'), id: z.string().uuid() }),
@@ -101,7 +101,7 @@ export async function PATCH(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: 'Invalid settings' }, { status: 400 });
   const body = parsed.data; const organizationId = auth!.organizationId;
   let count = 1;
-  if (body.action === 'member') count = (await db.membership.updateMany({ where: { id: body.membershipId, organizationId, role: { not: 'viewer' } }, data: { receivesLeads: body.receivesLeads, availableForLeads: body.availableForLeads } })).count;
+  if (body.action === 'member') count = (await db.membership.updateMany({ where: { id: body.membershipId, organizationId, role: { not: 'viewer' } }, data: { receivesLeads: body.receivesLeads, availableForLeads: body.receivesLeads } })).count;
   if (body.action === 'deadline') await db.organization.update({ where: { id: organizationId }, data: { firstContactMinutes: body.minutes } });
   if (body.action === 'connection') count = (await db.leadConnection.updateMany({ where: { id: body.id, organizationId }, data: { enabled: body.enabled } })).count;
   if (body.action === 'retry') count = (await db.leadSubmission.updateMany({ where: { id: body.id, organizationId, status: 'failed' }, data: { status: 'pending', attempts: 0, nextAttemptAt: new Date(), error: null } })).count;

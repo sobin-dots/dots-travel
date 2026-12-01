@@ -10,6 +10,7 @@ export function MicrosoftClarity() {
     if (clarityInitialized) return;
 
     const projectId = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID?.trim();
+    console.log('Clarity project ID:', projectId);
     if (!projectId) return;
 
     clarityInitialized = true;

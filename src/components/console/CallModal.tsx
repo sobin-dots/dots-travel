@@ -48,6 +48,7 @@ export function CallModal() {
     callLoading,
     handlePlaceCall,
     numbers,
+    staffList,
     contactsList,
     setShowContactModal,
     setReturnToCallModal,
@@ -56,6 +57,7 @@ export function CallModal() {
   const [contactDropdownOpen, setContactDropdownOpen] = useState(false);
   const [contactSearch, setContactSearch] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [selectedBridgeStaffId, setSelectedBridgeStaffId] = useState('');
   const contactDropdownRef = useRef<HTMLDivElement>(null);
 
   const callableContacts = useMemo(
@@ -66,6 +68,11 @@ export function CallModal() {
   const filteredContacts = useMemo(
     () => filterCallableContacts(contactsList, contactSearch),
     [contactsList, contactSearch]
+  );
+
+  const salesStaff = useMemo(
+    () => staffList.filter((member) => member.status === 'active' && member.role === 'sales'),
+    [staffList]
   );
 
   // Default to the first verified contact with a phone number when no destination (e.g. a callback number) is already set
@@ -537,11 +544,33 @@ export function CallModal() {
               <div className="p-3.5 bg-indigo-950/40 border border-indigo-800/60 rounded-xl space-y-2">
                 <div className="flex items-center gap-1.5 text-indigo-300 font-semibold text-xs">
                   <PhoneCall className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Your Staff / Agent Mobile Phone Number</span>
+                  <span>Staff Contact for Mobile Bridge</span>
                 </div>
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  Select a sales staff member, then enter their mobile number manually below.
+                </p>
+                <select
+                  aria-label="Select a sales staff member"
+                  value={selectedBridgeStaffId}
+                  onChange={(e) => {
+                    const staffId = e.target.value;
+                    setSelectedBridgeStaffId(staffId);
+                    const selectedStaff = salesStaff.find((member) => member.id === staffId);
+                    if (selectedStaff?.phone) setCallForwardTo(selectedStaff.phone);
+                  }}
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-zinc-200 text-xs focus:border-indigo-500"
+                >
+                  <option value="">-- Select sales staff (optional) --</option>
+                  {salesStaff.map((staff) => (
+                    <option key={staff.id} value={staff.id}>
+                      {staff.name}
+                    </option>
+                  ))}
+                </select>
                 <input
                   type="text"
-                  placeholder="e.g. +919876543210 (your mobile phone)"
+                  aria-label="Staff mobile number"
+                  placeholder="Enter mobile number, e.g. +919876543210"
                   value={callForwardTo}
                   onChange={(e) => setCallForwardTo(e.target.value)}
                   className="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-2.5 text-zinc-200 text-xs font-mono focus:border-indigo-500"
