@@ -1624,7 +1624,7 @@ ${JSON.stringify(samplePayload, null, 2)}`;
                 Enrolled Team Members & Lead Routing
               </h3>
               <p className="text-xs text-zinc-400 mt-1">
-                Staff with <span className="text-zinc-200 font-medium">Receives Leads</span> enabled appear in enquiry assignment and the round-robin pool. Phone status does not affect lead allocation.
+                Staff with <span className="text-zinc-200 font-medium">Receives Leads</span> enabled appear in enquiry assignment, the round-robin pool and incoming-call rotation. Browser phone status only affects whether they can answer a call at that moment.
               </p>
               <button
                 type="button"
