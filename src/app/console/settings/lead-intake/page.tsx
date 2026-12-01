@@ -60,6 +60,7 @@ type Connection = {
 
 type Member = {
   id: string;
+  userId: string;
   role: string;
   receivesLeads: boolean;
   availableForLeads: boolean;
@@ -98,7 +99,7 @@ type Intake = {
 };
 
 export default function LeadIntakeSettings() {
-  const { authFetch, bearerToken, currentOrg, handleSelectLead } = useConsole();
+  const { authFetch, bearerToken, currentOrg, handleSelectLead, setStaffList } = useConsole();
   const router = useRouter();
   const [data, setData] = useState<Intake | null>(null);
   const [error, setError] = useState('');
@@ -246,6 +247,7 @@ export default function LeadIntakeSettings() {
     if (updatingMemberField === key) return;
 
     const previousData = data;
+    const currentMember = previousData?.members.find((m) => m.id === membershipId);
     // 1. Instant optimistic UI update
     setData((prev) => {
       if (!prev) return prev;
@@ -261,11 +263,17 @@ export default function LeadIntakeSettings() {
         ),
       };
     });
+    setStaffList((previous) =>
+      previous.map((member) =>
+        member.id === currentMember?.userId || member.membershipId === membershipId
+          ? { ...member, receivesLeads: newVal }
+          : member
+      )
+    );
 
     setUpdatingMemberField(key);
 
     try {
-      const currentMember = previousData?.members.find((m) => m.id === membershipId);
       const receivesLeads = field === 'receivesLeads' ? newVal : (currentMember?.receivesLeads ?? false);
 
       const res = await authFetch('/api/v1/lead-intake', {
@@ -284,6 +292,15 @@ export default function LeadIntakeSettings() {
       }
     } catch (err) {
       setData(previousData);
+      if (currentMember) {
+        setStaffList((previous) =>
+          previous.map((member) =>
+            member.id === currentMember.userId || member.membershipId === membershipId
+              ? { ...member, receivesLeads: currentMember.receivesLeads }
+              : member
+          )
+        );
+      }
       setError(err instanceof Error ? err.message : 'Could not update team member settings');
     } finally {
       setUpdatingMemberField(null);
