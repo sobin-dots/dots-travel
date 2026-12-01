@@ -44,7 +44,10 @@ export function EnquiryFormModal({ callId, contact, onClose, onSaved }: Props) {
   const [assignedToId, setAssignedToId] = useState<string>(contact?.assignedToId || (mode === 'add' && !isAdmin ? currentUser?.id || '' : ''));
   const inFlight = useRef(false);
 
-  const staff = useMemo(() => filterStaffForDropdown(staffList), [staffList]);
+  const staff = useMemo(
+    () => filterStaffForDropdown(staffList).filter(member => member.receivesLeads === true),
+    [staffList]
+  );
   const assignedMemberIsOwnerOrAdmin = Boolean(
     assignedToId && isOwnerOrAdminRole(staffList.find(member => member.id === assignedToId)?.role)
   );
@@ -167,7 +170,9 @@ export function EnquiryFormModal({ callId, contact, onClose, onSaved }: Props) {
                     ? (isAdmin ? <option value="">Auto-assign to next available salesperson</option> : null)
                     : <option value="">Unassigned</option>}
                   {ownerOptions.map(member => <option key={member.id} value={member.id}>{member.name}{member.id === currentUser?.id ? ' (me)' : ''}</option>)}
-                  {assignedToId && !ownerOptions.some(member => member.id === assignedToId) && !assignedMemberIsOwnerOrAdmin && <option value={assignedToId}>{contact?.assignedTo?.name || staffList.find(member => member.id === assignedToId)?.name || 'Current owner'}</option>}
+                  {mode === 'edit' && contact?.assignedToId === assignedToId && !ownerOptions.some(member => member.id === assignedToId) && !assignedMemberIsOwnerOrAdmin && (
+                    <option value={assignedToId}>{contact?.assignedTo?.name || staffList.find(member => member.id === assignedToId)?.name || 'Current owner'}</option>
+                  )}
                 </select>
                 {ownerLocked && <span className="text-[11px] text-zinc-500">Only an admin can change the owner of an assigned enquiry.</span>}
               </label>

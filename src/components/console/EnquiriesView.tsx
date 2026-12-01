@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BookUser, Check, Copy, Edit3, Loader2, Plus, PhoneCall, Search, Trash2, Upload, UserCheck } from 'lucide-react';
 import { useConsole } from '@/context/ConsoleContext';
 import { EnquiryFormModal } from '@/components/console/EnquiryFormModal';
@@ -10,7 +10,6 @@ import {
   ENQUIRY_STATUS_LABELS,
   STANDARD_LEAD_SOURCES,
   filterStaffForDropdown,
-  isOwnerOrAdminRole,
   resolveContactSource,
 } from '@/lib/enquiry-fields';
 
@@ -45,7 +44,7 @@ function getSourceBadgeClass(source: string): string {
  */
 export function EnquiriesView({ mine = false }: { mine?: boolean }) {
   const {
-    contactsList, setContactsList, staffList, currentUser, currentOrg, authFetch,
+    contactsList, setContactsList, staffList, setStaffList, currentUser, currentOrg, authFetch,
     setShowBulkContactsModal, setCallDestination, callForwardTo, setCallMode, setShowCallModal,
     handleDeleteContact, deletingContactId,
   } = useConsole();
@@ -62,6 +61,24 @@ export function EnquiriesView({ mine = false }: { mine?: boolean }) {
   const [ownerFilter, setOwnerFilter] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await authFetch('/api/v1/users');
+        const data = await res.json();
+        if (!cancelled && res.ok && Array.isArray(data.objects)) setStaffList(data.objects);
+      } catch {
+        // The shared staff list remains available if this refresh is interrupted.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // authFetch is recreated with the console context; run this refresh once per view mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setStaffList]);
+
   function handleCopyPhone(id: string, phone?: string | null) {
     if (!phone) return;
     navigator.clipboard.writeText(phone);
@@ -71,13 +88,11 @@ export function EnquiriesView({ mine = false }: { mine?: boolean }) {
     }, 2000);
   }
 
-  const staff = useMemo(() => filterStaffForDropdown(staffList), [staffList]);
+  const staff = useMemo(
+    () => filterStaffForDropdown(staffList).filter(member => member.receivesLeads === true),
+    [staffList]
+  );
   const staffName = (id?: string | null) => (id ? staffList.find(member => member.id === id)?.name || 'Staff member' : '');
-  const isAssignedToOwnerOrAdmin = (id?: string | null) => {
-    if (!id) return false;
-    const found = staffList.find(member => member.id === id);
-    return isOwnerOrAdminRole(found?.role);
-  };
 
   const availableSources = useMemo(() => [...STANDARD_LEAD_SOURCES, 'Other'], []);
 
@@ -199,6 +214,7 @@ export function EnquiriesView({ mine = false }: { mine?: boolean }) {
               ) : visible.map(item => {
                 const busy = busyId === item.id;
                 const ownerName = item.assignedTo?.name || staffName(item.assignedToId);
+                const ownerIsEligible = !item.assignedToId || staff.some(member => member.id === item.assignedToId);
                 const nonSourceTags = (item.tags || []).filter((tag: string) => !tag.toLowerCase().startsWith('source:'));
                 const contactSource = getContactSource(item);
                 return (
@@ -272,14 +288,18 @@ export function EnquiriesView({ mine = false }: { mine?: boolean }) {
                     </td>
                     <td className="py-3.5 px-4">
                       {isAdmin ? (
-                        <select aria-label={`Assign ${item.name}`} disabled={busy} value={item.assignedToId || ''} onChange={e => quickUpdate(item, { assignedToId: e.target.value || null })} className={control}>
-                          <option value="">Unassigned</option>
-                          {staff.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
-                          {item.assignedToId && !staff.some(member => member.id === item.assignedToId) && !isAssignedToOwnerOrAdmin(item.assignedToId) && <option value={item.assignedToId}>{ownerName || 'Former staff member'}</option>}
-                        </select>
+                        <div className="space-y-1">
+                          <select aria-label={`Assign ${item.name}`} disabled={busy} value={ownerIsEligible ? (item.assignedToId || '') : ''} onChange={e => quickUpdate(item, { assignedToId: e.target.value || null })} className={control}>
+                            <option value="">Unassigned</option>
+                            {staff.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+                          </select>
+                          {!ownerIsEligible && ownerName && (
+                            <p className="text-[10px] text-amber-300/80">Currently assigned to {ownerName}; no longer eligible for new assignments.</p>
+                          )}
+                        </div>
                       ) : item.assignedToId ? (
                         <span className="text-zinc-200">{item.assignedToId === currentUser?.id ? 'Me' : ownerName}</span>
-                      ) : canEdit ? (
+                      ) : canEdit && staff.some(member => member.id === currentUser?.id) ? (
                         <button type="button" disabled={busy} onClick={() => quickUpdate(item, { assignedToId: currentUser?.id })} className="rounded border border-emerald-500/30 bg-emerald-600/20 px-2 py-1 text-emerald-300 disabled:opacity-50">Assign to me</button>
                       ) : '—'}
                     </td>

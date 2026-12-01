@@ -16,7 +16,7 @@ export async function lockAgency(tx: Prisma.TransactionClient, organizationId: s
 
 export async function pickAssignee(tx: Prisma.TransactionClient, organizationId: string) {
   const member = await tx.membership.findFirst({
-    where: { organizationId, receivesLeads: true, availableForLeads: true, role: { in: ['owner', 'admin', 'operator', 'sales'] }, user: { status: 'active' } },
+    where: { organizationId, receivesLeads: true, role: { in: ['owner', 'admin', 'operator', 'sales'] }, user: { status: 'active' } },
     orderBy: [{ lastLeadAssignedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
   });
   if (!member) return null;

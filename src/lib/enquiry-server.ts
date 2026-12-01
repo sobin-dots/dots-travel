@@ -21,10 +21,10 @@ export function enquiryErrorResponse(error: unknown) {
   return NextResponse.json({ api_id: 'server_err', error: 'Could not complete the enquiry request' }, { status: 500 });
 }
 
-/** Only active staff of this agency, excluding viewers, may own an enquiry. */
+/** Only active staff enrolled in lead distribution may be assigned a new enquiry. */
 export async function isAssignable(tx: Prisma.TransactionClient, organizationId: string, userId: string) {
   const member = await tx.membership.findFirst({
-    where: { organizationId, userId, role: { in: [...ASSIGNABLE_ROLES] }, user: { status: 'active' } },
+    where: { organizationId, userId, receivesLeads: true, role: { in: [...ASSIGNABLE_ROLES] }, user: { status: 'active' } },
     select: { id: true },
   });
   return !!member;
@@ -32,7 +32,7 @@ export async function isAssignable(tx: Prisma.TransactionClient, organizationId:
 
 export async function assertAssignable(tx: Prisma.TransactionClient, organizationId: string, userId: string) {
   if (!(await isAssignable(tx, organizationId, userId))) {
-    throw new EnquiryError('Choose an active, non-viewer staff member of this agency to assign the enquiry to', 400, 'invalid_assignee');
+    throw new EnquiryError('Choose an active staff member enrolled to receive leads', 400, 'invalid_assignee');
   }
 }
 

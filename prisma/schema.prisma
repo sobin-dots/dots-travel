@@ -111,7 +111,7 @@ model Membership {
 
   @@unique([organizationId, userId])
   @@index([organizationId])
-  @@index([organizationId, availableForLeads, voiceBusy, lastCallAssignedAt])
+  @@index([organizationId, receivesLeads, voiceBusy, lastCallAssignedAt])
   @@map("memberships")
 }
 
