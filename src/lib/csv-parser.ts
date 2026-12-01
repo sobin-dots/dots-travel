@@ -6,6 +6,12 @@
 
 import { ContactTravelFieldsSchema, type ContactTravelFields } from './contact-fields';
 import { normalizeAndValidatePhone } from './phone-validation';
+import {
+  normalizeLeadSource,
+  normalizeTourType,
+  sanitizeCsvText,
+  type CanonicalLeadSource,
+} from './enquiry-fields';
 
 export interface ParsedContactRow extends Partial<ContactTravelFields> {
   rowIndex: number;
@@ -14,12 +20,15 @@ export interface ParsedContactRow extends Partial<ContactTravelFields> {
   rawEmail: string;
   rawCompany: string;
   rawNotes: string;
+  rawSource?: string;
   name: string;
   phone: string; // Normalized E.164
   email?: string;
   company?: string;
   notes?: string;
   source?: string;
+  normalizedSourceCategory?: CanonicalLeadSource;
+  sourceAutoCorrected?: boolean;
   campaign?: string;
   isValid: boolean;
   error?: string;
@@ -157,7 +166,8 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
   const destinationIdx = findColumnIndex(rawHeaders, ['destination', 'traveldestination', 'destinationcity']);
   const monthIdx = findColumnIndex(rawHeaders, ['preferredtravelmonth', 'preferredmonthoftravel', 'travelmonth']);
   const tourIdx = findColumnIndex(rawHeaders, ['tourtype', 'typeoftour']);
-  const childrenIdx = findColumnIndex(rawHeaders, ['numberofchildren', 'children', 'childrencount']);
+  const adultsIdx = findColumnIndex(rawHeaders, ['numberofadults', 'adults', 'adultscount', 'noofadults']);
+  const childrenIdx = findColumnIndex(rawHeaders, ['numberofchildren', 'children', 'childrencount', 'noofchildren']);
   const requirementsIdx = findColumnIndex(rawHeaders, ['specialrequirements', 'specialrequests']);
   const cityIdx = findColumnIndex(rawHeaders, ['city', 'cityofresidence']);
   const sourceIdx = findColumnIndex(rawHeaders, ['source', 'platform', 'leadsource', 'channel', 'origin']);
@@ -171,19 +181,29 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
       return;
     }
 
-    const rawName = nameIdx !== -1 && row[nameIdx] ? row[nameIdx].trim() : '';
+    const rawName = nameIdx !== -1 && row[nameIdx] ? sanitizeCsvText(row[nameIdx], 100) : '';
     const rawPhone = phoneIdx !== -1 && row[phoneIdx] ? row[phoneIdx].trim() : '';
-    const rawEmail = emailIdx !== -1 && row[emailIdx] ? row[emailIdx].trim() : '';
-    const rawCompany = companyIdx !== -1 && row[companyIdx] ? row[companyIdx].trim() : '';
-    const rawNotes = notesIdx !== -1 && row[notesIdx] ? row[notesIdx].trim() : '';
+    const rawEmail = emailIdx !== -1 && row[emailIdx] ? row[emailIdx].trim().toLowerCase() : '';
+    const rawCompany = companyIdx !== -1 && row[companyIdx] ? sanitizeCsvText(row[companyIdx], 100) : '';
+    const rawNotes = notesIdx !== -1 && row[notesIdx] ? sanitizeCsvText(row[notesIdx], 500) : '';
 
     const normalizedPhone = normalizePhoneNumber(rawPhone, defaultCountryCode);
     const cell = (column: number) => column < 0 ? undefined : row[column]?.trim() || '';
     const rawSource = cell(sourceIdx) || '';
-    const rawCampaign = cell(campaignIdx) || '';
+    const normalizedSource = normalizeLeadSource(rawSource);
+    const rawCampaign = sanitizeCsvText(cell(campaignIdx) || '', 100);
+    const adults = cell(adultsIdx);
     const children = cell(childrenIdx);
-    const travel = ContactTravelFieldsSchema.safeParse({ destination: cell(destinationIdx), preferredTravelMonth: cell(monthIdx), tourType: cell(tourIdx),
-      numberOfChildren: children == null ? undefined : children === '' ? null : Number(children), specialRequirements: cell(requirementsIdx), city: cell(cityIdx) });
+    const rawTourType = cell(tourIdx);
+    const travel = ContactTravelFieldsSchema.safeParse({
+      destination: sanitizeCsvText(cell(destinationIdx), 150) || undefined,
+      preferredTravelMonth: cell(monthIdx),
+      tourType: normalizeTourType(rawTourType) ?? undefined,
+      numberOfAdults: adults == null ? undefined : adults === '' ? null : Number(adults),
+      numberOfChildren: children == null ? undefined : children === '' ? null : Number(children),
+      specialRequirements: sanitizeCsvText(cell(requirementsIdx), 5000) || undefined,
+      city: sanitizeCsvText(cell(cityIdx), 100) || undefined,
+    });
 
     let isValid = true;
     let error: string | undefined = undefined;
@@ -191,6 +211,9 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
     if (!rawName || rawName.length < 2) {
       isValid = false;
       error = 'Name must be at least 2 characters';
+    } else if (!/[a-zA-Z]/.test(rawName)) {
+      isValid = false;
+      error = 'Name must contain letters';
     } else if (!rawPhone) {
       isValid = false;
       error = 'Phone number is required';
@@ -200,6 +223,9 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
     } else if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
       isValid = false;
       error = `Invalid email address: "${rawEmail}"`;
+    } else if (rawSource.length > 50) {
+      isValid = false;
+      error = 'Source must be 50 characters or fewer';
     } else if (!travel.success) {
       isValid = false;
       error = travel.error.issues[0]?.message || 'Invalid travel preferences';
@@ -212,12 +238,15 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
       rawEmail,
       rawCompany,
       rawNotes,
+      rawSource: rawSource || undefined,
       name: rawName,
       phone: normalizedPhone || rawPhone,
       email: rawEmail || undefined,
       company: rawCompany || undefined,
       notes: rawNotes || undefined,
-      source: rawSource || undefined,
+      source: rawSource ? normalizedSource.displayLabel : undefined,
+      normalizedSourceCategory: rawSource ? normalizedSource.canonical : 'Direct',
+      sourceAutoCorrected: rawSource ? normalizedSource.wasCorrected : false,
       campaign: rawCampaign || undefined,
       ...(travel.success ? travel.data : {}),
       isValid,

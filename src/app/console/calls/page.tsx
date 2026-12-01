@@ -19,6 +19,7 @@ import {
   PhoneCall,
 } from 'lucide-react';
 import { useConsole } from '@/context/ConsoleContext';
+import { filterStaffForDropdown } from '@/lib/enquiry-fields';
 import { EnquiryFormModal } from '@/components/console/EnquiryFormModal';
 import { getCallbackPhone, isMissedOrUnansweredCall } from '@/lib/telephony/call-callback';
 
@@ -307,7 +308,7 @@ export default function CallsPage() {
                 title="Filter by Staff Member / Operator"
               >
                 <option value="">All Staff Members</option>
-                {staffList.map((st: any) => {
+                {filterStaffForDropdown(staffList).map((st: any) => {
                   const u = st.user || st;
                   const uid = u.id || st.userId;
                   const label = u.name ? `${u.name} (${u.email})` : u.email || uid;

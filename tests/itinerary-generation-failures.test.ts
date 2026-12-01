@@ -109,4 +109,109 @@ describe('Itinerary generation failures and recovery', () => {
     await expect(reviseItineraryWithDeepSeek(itinerary, 'Change day 2', 'org-a')).rejects.toMatchObject({ status: 502 });
     await expect(reviseItineraryWithDeepSeek('', 'Change day 2', 'org-a')).rejects.toThrow('Generate an itinerary');
   });
+
+  it('switches to destination replacement mode and syncs canonical headers when changing destination to Kerala (BUG-076 & BUG-077)', async () => {
+    const keralaDay =
+      'Morning: Arrive in Kochi and travel by private AC vehicle into the misty tea plantations of Munnar with scenic waterfall stops. Afternoon: Guided visit to the Tata Tea Museum and local spice gardens tailored for families. Evening: Unwind at a 5-star luxury resort overlooking the valley.';
+    const keralaItinerary = Array.from({ length: 4 }, (_, i) => `### Day ${i + 1}: Kerala Experience\n${keralaDay}`).join('\n\n');
+    fetchMock.mockResolvedValueOnce(
+      completion({
+        title: '4-Day Kerala Luxury Family Journey',
+        destination: 'Kerala',
+        durationDays: 4,
+        headcountAdults: 2,
+        headcountChildren: 2,
+        hotelTier: 'luxury_5star',
+        itinerary: `# 4-Day Kerala Luxury Family Journey\n- Destination: Kerala\n- Duration: 4 Days / 3 Nights\n\n## 3. Day-by-Day Journey Itinerary\n\n${keralaItinerary}`,
+      })
+    );
+
+    const revised = await reviseItineraryWithDeepSeek(
+      itinerary,
+      'Change destination to Kerala, 4 days, 2 children, 5-star luxury hotel',
+      'org-a',
+      null,
+      {
+        title: '5-Day Malaysia and Singapore',
+        destination: 'Malaysia and Singapore',
+        durationDays: 5,
+        headcountAdults: 2,
+        headcountChildren: 0,
+        hotelTier: 'boutique_4star',
+      }
+    );
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.response_format).toEqual({ type: 'json_object' });
+    expect(body.messages[1].content).toContain('DESTINATION REPLACEMENT MODE');
+    expect(body.messages[1].content).toContain('Kerala');
+    expect(body.messages[1].content).not.toContain('Explore the heritage district');
+    expect(revised).toContain('- Destination: Kerala');
+    expect(revised).toContain('- Duration: 4 Days / 3 Nights');
+    expect(revised).toContain('- Party Size: 2 Adults, 2 Children');
+    expect(revised).toContain('- Accommodation Category: 5-star Luxury Hotel');
+  });
+
+  it('rejects a revision response that ignores a requested destination change to Kerala', async () => {
+    const stalePayload = {
+      title: '5-Day Malaysia and Singapore',
+      destination: 'Malaysia and Singapore',
+      durationDays: 5,
+      itinerary: `# 5-Day Malaysia and Singapore\n- Destination: Malaysia and Singapore\n- Duration: 5 Days / 4 Nights\n\n${itinerary}`,
+    };
+    fetchMock.mockImplementation(async () => completion(stalePayload));
+
+    await expect(
+      reviseItineraryWithDeepSeek(itinerary, 'Change destination to Kerala', 'org-a', null, {
+        destination: 'Malaysia and Singapore',
+        durationDays: 5,
+      })
+    ).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('enforces duration changes like "change days to 3" in the prompt and rejects unchanged day counts', async () => {
+    const threeDayBody = Array.from({ length: 3 }, (_, i) => `### Day ${i + 1}: Malaysia Highlights\n${programme}`).join('\n\n');
+    // First attempt ignores the 3-day change and returns 5 days; second attempt returns 3 days (even with stale header title)
+    fetchMock
+      .mockResolvedValueOnce(
+        completion({
+          title: '5-Day Malaysia and Singapore',
+          destination: 'Malaysia and Singapore',
+          durationDays: 5,
+          itinerary: `# 5-Day Malaysia and Singapore\n- Duration: 5 Days / 4 Nights\n\n${itinerary}`,
+        })
+      )
+      .mockResolvedValueOnce(
+        completion({
+          title: '5-Day Malaysia and Singapore',
+          destination: 'Malaysia and Singapore',
+          durationDays: 3,
+          itinerary: `# 5-Day Malaysia and Singapore\n- Duration: 5 Days / 4 Nights\n\n${threeDayBody}`,
+        })
+      );
+
+    const revised = await reviseItineraryWithDeepSeek(
+      itinerary,
+      'Change days to 3, 4 adults, 2 children',
+      'org-a',
+      null,
+      {
+        title: '5-Day Malaysia and Singapore',
+        destination: 'Malaysia and Singapore',
+        durationDays: 5,
+        headcountAdults: 2,
+        headcountChildren: 0,
+      }
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const sentPrompt = JSON.parse(fetchMock.mock.calls[0][1].body).messages[1].content;
+    expect(sentPrompt).toContain('DURATION CHANGE REQUIRED');
+    expect(sentPrompt).toContain('EXACTLY 3 days');
+    expect(revised).toContain('# 3-Day Malaysia and Singapore');
+    expect(revised).toContain('- Duration: 3 Days / 2 Nights');
+    expect(revised).toContain('- Party Size: 4 Adults, 2 Children');
+    expect(revised).toContain('### Day 3:');
+    expect(revised).not.toContain('### Day 4:');
+  });
 });

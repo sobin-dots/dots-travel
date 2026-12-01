@@ -7,6 +7,12 @@ import { ContactTravelFieldsSchema, type ContactTravelFields } from '@/lib/conta
 import { DuplicateTripEnquiryError, findCustomerContacts, normalizeDestination, normalizeTravelMonth } from '@/lib/enquiry-duplicates';
 import { createEnquiry, lockAgency } from '@/lib/lead-intake/service';
 import { enquirySchema } from '@/lib/lead-intake/normalize';
+import {
+  normalizeLeadSource,
+  normalizeSourceTags,
+  normalizeTourType,
+  sanitizeCsvText,
+} from '@/lib/enquiry-fields';
 
 export const runtime = 'nodejs';
 
@@ -54,14 +60,22 @@ export async function POST(req: NextRequest) {
       campaign: string | null;
     }> = [];
 
-    // Step 1: Normalize and validate the incoming batch.
+    // Step 1: Normalize, sanitize, and strictly validate the incoming batch on the backend.
     for (const item of rawContacts) {
-      const trimmedName = (item.name || '').trim();
+      const trimmedName = sanitizeCsvText(item.name || '', 100);
       if (!trimmedName || trimmedName.length < 2) {
         batchDuplicates.push({
           name: trimmedName || 'Unknown',
           phone: item.phone || '',
           reason: 'Invalid or missing name (minimum 2 characters required)',
+        });
+        continue;
+      }
+      if (!/[a-zA-Z]/.test(trimmedName)) {
+        batchDuplicates.push({
+          name: trimmedName,
+          phone: item.phone || '',
+          reason: 'Invalid name (must contain letters)',
         });
         continue;
       }
@@ -76,20 +90,55 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // Validate email format if provided
-      const trimmedEmail = (item.email || '').trim();
-      const validEmail = trimmedEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) ? trimmedEmail : null;
-      const travel = ContactTravelFieldsSchema.safeParse(item);
-      if (!travel.success) { batchDuplicates.push({ name: trimmedName, phone: normalizedPhone, reason: travel.error.issues[0]?.message || 'Invalid travel preferences' }); continue; }
+      // Strictly reject malformed non-empty email addresses and normalize valid emails to lowercase
+      const trimmedEmail = (item.email || '').trim().toLowerCase();
+      if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        batchDuplicates.push({
+          name: trimmedName,
+          phone: normalizedPhone,
+          reason: `Invalid email address format: "${trimmedEmail}"`,
+        });
+        continue;
+      }
+      const validEmail = trimmedEmail || null;
+
+      // Enforce source length & canonicalization (case, spaces, hyphens, typos, and unknown -> Other)
+      const rawSource = typeof item.source === 'string' ? item.source.trim() : '';
+      if (rawSource.length > 50) {
+        batchDuplicates.push({
+          name: trimmedName,
+          phone: normalizedPhone,
+          reason: 'Source exceeds 50 characters',
+        });
+        continue;
+      }
+      const normalizedSource = normalizeLeadSource(rawSource);
+
+      const sanitizedTravelInput = {
+        ...item,
+        destination: sanitizeCsvText(item.destination, 150) || null,
+        tourType: normalizeTourType(item.tourType),
+        specialRequirements: sanitizeCsvText(item.specialRequirements, 5000) || null,
+        city: sanitizeCsvText(item.city, 100) || null,
+      };
+      const travel = ContactTravelFieldsSchema.safeParse(sanitizedTravelInput);
+      if (!travel.success) {
+        batchDuplicates.push({
+          name: trimmedName,
+          phone: normalizedPhone,
+          reason: travel.error.issues[0]?.message || 'Invalid travel preferences',
+        });
+        continue;
+      }
 
       normalizedBatch.push({
-        name: trimmedName.slice(0, 100),
+        name: trimmedName,
         phone: normalizedPhone,
         email: validEmail,
-        company: (item.company || '').trim().slice(0, 100) || null,
-        notes: (item.notes || '').trim().slice(0, 500) || null,
-        source: (item.source || '').trim().slice(0, 50) || null,
-        campaign: (item.campaign || '').trim().slice(0, 100) || null,
+        company: sanitizeCsvText(item.company || '', 100) || null,
+        notes: sanitizeCsvText(item.notes || '', 500) || null,
+        source: normalizedSource.tag ? normalizedSource.tag.slice(7) : null,
+        campaign: sanitizeCsvText(item.campaign || '', 100) || null,
         ...travel.data,
       });
     }
@@ -119,10 +168,10 @@ export async function POST(req: NextRequest) {
           continue;
         }
 
-        const tags = [
-          ...(contact.source ? [`source:${contact.source.toLowerCase()}`] : []),
+        const tags = normalizeSourceTags([
+          ...(contact.source ? [`source:${contact.source}`] : []),
           ...(contact.campaign ? [`campaign:${contact.campaign}`] : []),
-        ];
+        ]);
         const enquiry = enquirySchema.parse({
           submissionId: `bulk_${crypto.randomUUID()}`,
           name: contact.name,

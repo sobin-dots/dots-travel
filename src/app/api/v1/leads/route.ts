@@ -5,6 +5,7 @@ import { authenticateRequest } from '@/lib/api-auth';
 import { leadScope } from '@/lib/lead-access';
 import { createEnquiry } from '@/lib/lead-intake/service';
 import { DuplicateTripEnquiryError } from '@/lib/enquiry-duplicates';
+import { normalizeLeadSource } from '@/lib/enquiry-fields';
 import { enquirySchema } from '@/lib/lead-intake/normalize';
 
 export const runtime = 'nodejs';
@@ -34,9 +35,7 @@ export async function GET(req: NextRequest) {
 
     for (const contact of unlinkedContacts) {
       const sourceTag = contact.tags?.find(t => t.toLowerCase().startsWith('source:'));
-      const sourceName = sourceTag
-        ? sourceTag.slice(7).trim().split(/[_\s-]+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
-        : 'Direct';
+      const sourceName = sourceTag ? normalizeLeadSource(sourceTag.slice(7)).canonical : 'Direct';
       const createdDate = contact.createdAt || new Date();
 
       await db.lead.create({

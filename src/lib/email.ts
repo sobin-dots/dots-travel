@@ -19,6 +19,7 @@ export interface SendCustomerEmailParams {
   title: string;
   destination: string;
   pdfBuffer: Uint8Array;
+  isRevision?: boolean;
 }
 
 export interface SendSupplierEmailParams {
@@ -44,11 +45,18 @@ export interface EmailDispatchResult {
 export async function sendCustomerItineraryEmail(
   params: SendCustomerEmailParams
 ): Promise<EmailDispatchResult> {
-  const { to, customerName, title, destination, pdfBuffer } = params;
+  const { to, customerName, title, destination, pdfBuffer, isRevision } = params;
   const resend = getResendClient();
   const fromEmail = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
 
   const cleanFilename = `${destination.replace(/[^a-zA-Z0-9]/g, '_')}_Itinerary.pdf`;
+  const subject = isRevision
+    ? `Updated Travel Itinerary: ${title}`
+    : `Your Bespoke Travel Itinerary: ${title}`;
+  const headerSubtitle = isRevision ? 'Updated Itinerary with Your Latest Changes' : 'Curated Private Itinerary';
+  const introParagraph = isRevision
+    ? `Your travel itinerary for <strong>${destination}</strong> has been updated with your latest changes. Please find the revised proposal attached below for your review.`
+    : `We are delighted to present your customized travel itinerary for <strong>${destination}</strong>. Based on your recent consultation, our concierge team has synthesized an exclusive journey designed around your preferences.`;
 
   if (!resend) {
     console.log(`[Email:Simulator] Simulating customer itinerary email dispatch to ${to}`);
@@ -62,19 +70,19 @@ export async function sendCustomerItineraryEmail(
     const { data, error } = await resend.emails.send({
       from: fromEmail.includes('<') ? fromEmail : `Luxury Travel Concierge <${fromEmail}>`,
       to: [to],
-      subject: `Your Bespoke Travel Itinerary: ${title}`,
+      subject,
       html: `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; background-color: #fafafa; border-radius: 12px; color: #18181b;">
           <div style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); padding: 32px 24px; border-radius: 8px 8px 0 0; text-align: center; color: white;">
             <h1 style="margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.5px;">Bespoke Travel Concierge</h1>
-            <p style="margin: 6px 0 0 0; font-size: 14px; opacity: 0.9;">Curated Private Itinerary</p>
+            <p style="margin: 6px 0 0 0; font-size: 14px; opacity: 0.9;">${headerSubtitle}</p>
           </div>
           
           <div style="background-color: white; padding: 32px 24px; border: 1px solid #e4e4e7; border-top: none; border-radius: 0 0 8px 8px;">
             <p style="font-size: 16px; line-height: 24px; margin-top: 0;">Dear <strong>${customerName}</strong>,</p>
             
             <p style="font-size: 15px; line-height: 24px; color: #3f3f46;">
-              We are delighted to present your customized travel itinerary for <strong>${destination}</strong>. Based on your recent consultation, our concierge team has synthesized an exclusive journey designed around your preferences.
+              ${introParagraph}
             </p>
             
             <div style="background-color: #f4f4f5; border-left: 4px solid #4f46e5; padding: 16px; margin: 24px 0; border-radius: 4px;">

@@ -127,6 +127,7 @@ export function BulkContactsModal() {
           campaign: r.campaign,
           preferredTravelMonth: r.preferredTravelMonth,
           tourType: r.tourType,
+          numberOfAdults: r.numberOfAdults,
           numberOfChildren: r.numberOfChildren,
           specialRequirements: r.specialRequirements,
           city: r.city,
@@ -383,6 +384,7 @@ export function BulkContactsModal() {
                           <th className="py-2 px-3">#</th>
                           <th className="py-2 px-3">Name</th>
                           <th className="py-2 px-3">Phone (Normalized)</th>
+                          <th className="py-2 px-3">Source</th>
                           <th className="py-2 px-3">Email</th>
                           <th className="py-2 px-3">Status</th>
                         </tr>
@@ -390,6 +392,7 @@ export function BulkContactsModal() {
                       <tbody className="divide-y divide-zinc-800/60 text-zinc-300">
                         {parseResult.rows.map((row) => {
                           const isAlreadyInDb = row.isValid && existingPhonesSet.has(row.phone);
+                          const sourceLabel = row.source || 'Direct';
 
                           return (
                             <tr
@@ -405,6 +408,14 @@ export function BulkContactsModal() {
                               <td className="py-2 px-3 text-zinc-500 font-mono">{row.rowIndex}</td>
                               <td className="py-2 px-3 font-semibold text-zinc-200">{row.name || '—'}</td>
                               <td className="py-2 px-3 font-mono text-emerald-400 font-medium">{row.phone}</td>
+                              <td className="py-2 px-3 text-zinc-300 whitespace-nowrap">
+                                <span>{sourceLabel}</span>
+                                {row.sourceAutoCorrected && row.rawSource && (
+                                  <span className="ml-1 text-[10px] text-amber-400/90" title={`Auto-normalized from "${row.rawSource}"`}>
+                                    (fixed)
+                                  </span>
+                                )}
+                              </td>
                               <td className="py-2 px-3 text-zinc-400 truncate max-w-[120px]">
                                 {row.email || '—'}
                               </td>

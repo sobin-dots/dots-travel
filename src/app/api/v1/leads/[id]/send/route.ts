@@ -164,6 +164,7 @@ export async function POST(
         title: lead.title,
         destination: lead.destination || 'Bespoke Travel',
         pdfBuffer: customerPdfBytes,
+        isRevision: Boolean(lead.customerSentAt || lead.revisionNotes),
       });
     }
 

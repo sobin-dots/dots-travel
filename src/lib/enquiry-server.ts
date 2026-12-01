@@ -4,7 +4,7 @@ import type { AuthContext } from '@/lib/api-auth';
 import { managesLeads } from '@/lib/lead-access';
 import { lockAgency, pickAssignee } from '@/lib/lead-intake/service';
 import { findCustomerContacts, findDuplicateTripEnquiry } from '@/lib/enquiry-duplicates';
-import { ASSIGNABLE_ROLES, dedupeTags, type CreateEnquiryInput } from '@/lib/enquiry-fields';
+import { ASSIGNABLE_ROLES, dedupeTags, normalizeLeadSource, normalizeSourceTags, type CreateEnquiryInput } from '@/lib/enquiry-fields';
 
 export class EnquiryError extends Error {
   constructor(message: string, public status: number, public code: string) {
@@ -71,7 +71,7 @@ export async function createEnquiryContact(tx: Prisma.TransactionClient, organiz
   const existing = matchingContacts[0] || null;
   const now = new Date();
   const effectiveAssignedToId = existing?.assignedToId || assignedToId;
-  const tags = dedupeTags([...(existing?.tags || []), ...input.tags]);
+  const tags = normalizeSourceTags(dedupeTags([...(existing?.tags || []), ...input.tags]));
   const contactData = {
     name: input.name,
     phone: input.phone ?? existing?.phone ?? null,
@@ -101,11 +101,9 @@ export async function createEnquiryContact(tx: Prisma.TransactionClient, organiz
   });
   const firstContactMinutes = organization?.firstContactMinutes ?? 30;
 
-  const leadTags = dedupeTags(input.tags);
+  const leadTags = normalizeSourceTags(dedupeTags(input.tags));
   const sourceTag = leadTags.find(t => t.toLowerCase().startsWith('source:'));
-  const sourceName = sourceTag
-    ? sourceTag.slice(7).trim().split(/[_\s-]+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
-    : 'Direct';
+  const sourceName = sourceTag ? normalizeLeadSource(sourceTag.slice(7)).displayLabel : 'Direct';
 
   await tx.lead.create({
     data: {

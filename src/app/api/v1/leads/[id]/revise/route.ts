@@ -4,7 +4,8 @@ import { db } from '@/lib/db';
 import { authenticateRequest, logAuditEvent } from '@/lib/api-auth';
 import { reviseItineraryWithDeepSeek } from '@/lib/deepseek';
 
-import { ItineraryError, parseItineraryDays, assertItineraryReady } from '@/lib/itinerary-content';
+import { ItineraryError, parseItineraryDays, assertItineraryReady, assertTripInput } from '@/lib/itinerary-content';
+import { resolveRevisedLeadParameters, toIsoDateOnly } from '@/lib/itinerary-revision';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -46,30 +47,61 @@ export async function POST(
     }
 
     if ((lead.metadata as any)?.itineraryNeedsRegeneration) throw new ItineraryError('Regenerate the itinerary using the updated trip parameters before revising it.');
-    const revisedItinerary = await reviseItineraryWithDeepSeek(lead.itinerary, notes, auth!.organizationId);
+
+    const existingMeta = (lead.metadata as Record<string, any>) || {};
+    const leadContext = {
+      title: lead.title,
+      destination: lead.destination,
+      durationDays: lead.durationDays,
+      departureDate: lead.departureDate,
+      returnDate: lead.returnDate,
+      headcountAdults: lead.headcountAdults,
+      headcountChildren: lead.headcountChildren,
+      headcountInfants: lead.headcountInfants,
+      hotelTier: lead.hotelTier,
+      specialRequests: lead.specialRequests,
+      customerName: lead.contact?.name || existingMeta.customerName || undefined,
+      customerEmail: lead.customerEmail || lead.contact?.email || undefined,
+    };
+
+    const revisedItinerary = await reviseItineraryWithDeepSeek(
+      lead.itinerary,
+      notes,
+      auth!.organizationId,
+      null,
+      leadContext
+    );
 
     // Use the shared day parser, including plain/bold headings and single-day revisions.
     const detectedDays = parseItineraryDays(revisedItinerary).length;
     assertItineraryReady(revisedItinerary, detectedDays);
+
+    const resolvedParams = resolveRevisedLeadParameters(leadContext, notes, revisedItinerary);
+
+    const effectiveDeparture = resolvedParams.data.departureDate ?? lead.departureDate;
+    const effectiveReturn = resolvedParams.data.returnDate ?? lead.returnDate;
+    assertTripInput({
+      destination: resolvedParams.data.destination ?? lead.destination ?? undefined,
+      durationDays: resolvedParams.data.durationDays ?? lead.durationDays ?? detectedDays,
+      departureDate: toIsoDateOnly(effectiveDeparture) || undefined,
+      returnDate: toIsoDateOnly(effectiveReturn) || undefined,
+      headcountAdults: resolvedParams.data.headcountAdults ?? lead.headcountAdults,
+      headcountChildren: resolvedParams.data.headcountChildren ?? lead.headcountChildren,
+      headcountInfants: resolvedParams.data.headcountInfants ?? lead.headcountInfants,
+      hotelTier: resolvedParams.data.hotelTier ?? lead.hotelTier ?? undefined,
+    });
 
     const reviseData: any = {
       itinerary: revisedItinerary,
       revisionNotes: lead.revisionNotes
         ? `${lead.revisionNotes}\n---\n${notes}`
         : notes,
+      ...resolvedParams.data,
+      metadata: {
+        ...existingMeta,
+        itineraryNeedsRegeneration: false,
+      },
     };
-
-    if (detectedDays && detectedDays >= 1 && detectedDays <= 60 && detectedDays !== lead.durationDays) {
-      reviseData.durationDays = detectedDays;
-      if (lead.title && /\b\d+-Day\b/i.test(lead.title)) {
-        reviseData.title = lead.title.replace(/\b\d+-Day\b/i, `${detectedDays}-Day`);
-      }
-      if (lead.departureDate) {
-        const ret = new Date(lead.departureDate);
-        ret.setUTCDate(ret.getUTCDate() + Math.max(0, detectedDays - 1));
-        reviseData.returnDate = ret;
-      }
-    }
 
     const updated = await db.lead.update({
       where: { id: lead.id, updatedAt: lead.updatedAt },
@@ -99,7 +131,7 @@ export async function POST(
       action: 'lead.revise_itinerary',
       targetType: 'Lead',
       targetId: lead.id,
-      metadata: { notes },
+      metadata: { notes, updatedFields: resolvedParams.updatedFields },
     });
 
     return NextResponse.json({
