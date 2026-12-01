@@ -303,15 +303,13 @@ export function EnquiriesView({ mine = false }: { mine?: boolean }) {
                     </td>
                     <td className="py-3.5 px-4">
                       {isAdmin ? (
-                        <div className="space-y-1">
-                          <select aria-label={`Assign ${item.name}`} disabled={busy} value={ownerIsEligible ? (item.assignedToId || '') : ''} onChange={e => quickUpdate(item, { assignedToId: e.target.value || null })} className={control}>
-                            <option value="">Unassigned</option>
-                            {staff.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
-                          </select>
-                          {!ownerIsEligible && ownerName && (
-                            <p className="text-[10px] text-amber-300/80">Currently assigned to {ownerName}; no longer eligible for new assignments.</p>
+                        <select aria-label={`Assign ${item.name}`} disabled={busy} value={item.assignedToId || ''} onChange={e => quickUpdate(item, { assignedToId: e.target.value || null })} className={control}>
+                          <option value="">Unassigned</option>
+                          {!ownerIsEligible && item.assignedToId && ownerName && (
+                            <option value={item.assignedToId} disabled>{ownerName} (current assignee)</option>
                           )}
-                        </div>
+                          {staff.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+                        </select>
                       ) : item.assignedToId ? (
                         <span className="text-zinc-200">{item.assignedToId === currentUser?.id ? 'Me' : ownerName}</span>
                       ) : canEdit && staff.some(member => member.id === currentUser?.id) ? (
