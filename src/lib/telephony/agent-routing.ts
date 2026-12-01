@@ -29,7 +29,7 @@ export function dialAttemptUrl(url: string, attempt: number) {
 }
 
 function availableAgentWhere(organizationId: string): Prisma.MembershipWhereInput {
-  return { organizationId, availableForLeads: true, voiceBusy: false,
+  return { organizationId, receivesLeads: true, voiceBusy: false,
     voiceEndpoint: { not: Prisma.DbNull }, voicePresenceAt: { gte: new Date(Date.now() - 60_000) },
     user: { status: 'active' }, role: { in: ['owner', 'admin', 'operator', 'sales'] } };
 }
@@ -67,9 +67,6 @@ async function pickNextCallAgent(
     { lastCallAssignedAt: { sort: 'asc', nulls: 'first' } },
     { id: 'asc' },
   ];
-  const enrolled = await tx.membership.findFirst({ where: { ...baseWhere, receivesLeads: true }, orderBy });
-  if (enrolled) return enrolled;
-  // All active available call-capable roles (including owner/admin) can pick up calls when enrolled staff are unavailable.
   return tx.membership.findFirst({ where: baseWhere, orderBy });
 }
 

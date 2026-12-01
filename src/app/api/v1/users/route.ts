@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
         userId: user.id,
         role,
         receivesLeads: role === 'sales' || role === 'operator',
-        availableForLeads: true,
+        availableForLeads: role === 'sales' || role === 'operator',
       },
     });
 
