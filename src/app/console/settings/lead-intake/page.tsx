@@ -239,7 +239,7 @@ export default function LeadIntakeSettings() {
 
   async function handleToggleMember(
     membershipId: string,
-    field: 'receivesLeads' | 'availableForLeads',
+    field: 'receivesLeads',
     newVal: boolean
   ) {
     const key = `${membershipId}-${field}`;
@@ -267,7 +267,6 @@ export default function LeadIntakeSettings() {
     try {
       const currentMember = previousData?.members.find((m) => m.id === membershipId);
       const receivesLeads = field === 'receivesLeads' ? newVal : (currentMember?.receivesLeads ?? false);
-      const availableForLeads = field === 'availableForLeads' ? newVal : (currentMember?.availableForLeads ?? true);
 
       const res = await authFetch('/api/v1/lead-intake', {
         method: 'PATCH',
@@ -276,7 +275,6 @@ export default function LeadIntakeSettings() {
           action: 'member',
           membershipId,
           receivesLeads,
-          availableForLeads,
         }),
       });
 
@@ -1608,6 +1606,9 @@ ${JSON.stringify(samplePayload, null, 2)}`;
                 <Users className="w-4 h-4 text-indigo-400" />
                 Enrolled Team Members & Lead Routing
               </h3>
+              <p className="text-xs text-zinc-400 mt-1">
+                Staff with <span className="text-zinc-200 font-medium">Receives Leads</span> enabled appear in enquiry assignment and the round-robin pool. Phone status does not affect lead allocation.
+              </p>
               <button
                 type="button"
                 disabled={busy}
@@ -1664,18 +1665,6 @@ ${JSON.stringify(samplePayload, null, 2)}`;
                         Receives Leads
                       </label>
 
-                      <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          disabled={updatingMemberField === `${m.id}-availableForLeads` || m.user.status !== 'active'}
-                          checked={m.availableForLeads}
-                          onChange={(e) =>
-                            handleToggleMember(m.id, 'availableForLeads', e.target.checked)
-                          }
-                          className="rounded border-zinc-700 bg-zinc-950 text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer disabled:opacity-50"
-                        />
-                        Available Now
-                      </label>
                     </div>
                   </div>
                 ))}
