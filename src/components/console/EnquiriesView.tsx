@@ -5,7 +5,7 @@ import { BookUser, Check, Copy, Edit3, Loader2, Plus, PhoneCall, Search, Trash2,
 import { useConsole } from '@/context/ConsoleContext';
 import { EnquiryFormModal } from '@/components/console/EnquiryFormModal';
 import { formatTravelMonth } from '@/lib/contact-fields';
-import { ENQUIRY_STATUSES, ENQUIRY_STATUS_LABELS, STANDARD_LEAD_SOURCES } from '@/lib/enquiry-fields';
+import { ENQUIRY_STATUSES, ENQUIRY_STATUS_LABELS, STANDARD_LEAD_SOURCES, isAssignableRole } from '@/lib/enquiry-fields';
 
 const control = 'rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-emerald-500/60 disabled:opacity-50';
 const statusStyle: Record<string, string> = {
@@ -96,7 +96,7 @@ export function EnquiriesView({ mine = false }: { mine?: boolean }) {
   }
 
   const staff = useMemo(
-    () => staffList.filter(member => member.status === 'active' && member.role !== 'viewer' && member.receivesLeads === true),
+    () => staffList.filter(member => member.status === 'active' && isAssignableRole(member.role) && member.receivesLeads === true),
     [staffList]
   );
   const staffName = (id?: string | null) => (id ? staffList.find(member => member.id === id)?.name || 'Staff member' : '');

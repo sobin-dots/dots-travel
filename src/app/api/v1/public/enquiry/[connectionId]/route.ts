@@ -196,7 +196,8 @@ export async function POST(
         tx,
         connection.organizationId,
         'Hosted Public Form',
-        enquiryInput
+        enquiryInput,
+        { connectionId: connection.id }
       );
 
       // Record lead submission history

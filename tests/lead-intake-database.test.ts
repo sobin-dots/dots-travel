@@ -14,6 +14,7 @@ import { GET as settings, POST as connect, PATCH as changeSettings } from '@/app
 import { PATCH as qualify } from '@/app/api/v1/leads/[id]/qualification/route';
 import { POST as worker } from '@/app/api/v1/lead-intake/process/route';
 import { POST as createStaff } from '@/app/api/v1/users/route';
+import { POST as submitHostedForm } from '@/app/api/v1/public/enquiry/[connectionId]/route';
 
 const suite = process.env.LEAD_INTAKE_DATABASE_TESTS === '1' ? describe : describe.skip;
 suite('Lead intake with an isolated PostgreSQL schema', () => {
@@ -47,6 +48,37 @@ suite('Lead intake with an isolated PostgreSQL schema', () => {
     expect(created.filter(l => l.assignedToId === salesIds[1])).toHaveLength(4);
     expect(await db.contact.count({ where: { organizationId } })).toBe(8);
   });
+  it('limits intake, lead assignments and follow-up tasks to Sales and Operators', async () => {
+    const admin = await db.user.create({ data: { name: 'Admin', email: `${randomUUID()}@example.test`, passwordHash: 'unused' } });
+    userIds.push(admin.id);
+    const adminMember = await db.membership.create({ data: { organizationId, userId: admin.id, role: 'admin', receivesLeads: true } });
+    const owner = await db.membership.update({ where: { organizationId_userId: { organizationId, userId: ownerId } }, data: { receivesLeads: true } });
+    await db.membership.updateMany({ where: { organizationId, role: 'sales' }, data: { receivesLeads: false } });
+    await db.membership.update({
+      where: { organizationId_userId: { organizationId, userId: salesIds[0] } },
+      data: { role: 'operator', receivesLeads: true, voiceBusy: true },
+    });
+    await db.contact.create({ data: { organizationId, name: 'Returning customer', phone: input().phone, assignedToId: ownerId } });
+
+    const response = await settings(req('lead-intake', undefined, ownerToken));
+    expect(response.status).toBe(200);
+    expect((await response.json()).members.map((m: { userId: string }) => m.userId).sort()).toEqual([...salesIds].sort());
+
+    const lead = await create();
+    expect(lead.assignedToId).toBe(salesIds[0]);
+    const context = { params: Promise.resolve({ id: lead.id }) };
+    for (const excluded of [adminMember, owner]) {
+      expect((await changeSettings(req('lead-intake', { action: 'member', membershipId: excluded.id, receivesLeads: true }, ownerToken, 'PATCH'))).status).toBe(404);
+      expect((await qualify(req(`leads/${lead.id}/qualification`, { assignedToId: excluded.userId }, ownerToken, 'PATCH'), context)).status).toBe(400);
+    }
+
+    await db.lead.update({ where: { id: lead.id }, data: { assignedToId: admin.id } });
+    const nextFollowUpAt = new Date(Date.now() + 60_000).toISOString();
+    expect((await qualify(req(`leads/${lead.id}/qualification`, { nextFollowUpAt }, ownerToken, 'PATCH'), context)).status).toBe(400);
+    expect(await db.lead.findUnique({ where: { id: lead.id } })).toMatchObject({ assignedToId: admin.id, nextFollowUpAt: null });
+    expect((await qualify(req(`leads/${lead.id}/qualification`, { autoAssign: true, nextFollowUpAt }, ownerToken, 'PATCH'), context)).status).toBe(200);
+    expect(await db.lead.findUnique({ where: { id: lead.id } })).toMatchObject({ assignedToId: salesIds[0], nextFollowUpAt: new Date(nextFollowUpAt) });
+  });
   it('keeps one contact and one responsible owner across multiple enquiries from the same customer', async () => {
     const created = await Promise.all(Array.from({ length: 8 }, () => create()));
     expect(new Set(created.map(l => l.assignedToId)).size).toBe(1);
@@ -72,6 +104,56 @@ suite('Lead intake with an isolated PostgreSQL schema', () => {
     await Promise.all(rows.map(r => processSubmission(r.id)));
     expect(await db.lead.count({ where: { organizationId } })).toBe(1);
     expect((await db.leadSubmission.findUniqueOrThrow({ where: { id: rows[0].id } })).status).toBe('processed');
+  });
+  it('links concurrent repeat submissions to one lead and keeps both original submissions', async () => {
+    const c = await connection();
+    const first = await receiveSubmission(c, 'first', { ...input('first'), destination: 'India', tourType: 'Family' });
+    const second = await receiveSubmission(c, 'second', { ...input('second'), name: 'Jane (test)', destination: 'india', tourType: 'Family' });
+    await Promise.all([processSubmission(first.id), processSubmission(second.id)]);
+
+    const saved = await db.leadSubmission.findMany({ where: { connectionId: c.id } });
+    expect(saved).toHaveLength(2);
+    expect(saved.every(row => row.status === 'processed' && !!row.leadId)).toBe(true);
+    expect(new Set(saved.map(row => row.leadId)).size).toBe(1);
+    expect(await db.lead.count({ where: { organizationId } })).toBe(1);
+    const intake = await (await settings(req('lead-intake', undefined, ownerToken))).json();
+    expect(intake.submissions.filter((row: { linkedToExistingLead?: boolean }) => row.linkedToExistingLead)).toHaveLength(1);
+  });
+  it('keeps a new lead for a different trip or a repeat outside the submission window', async () => {
+    const c = await connection();
+    const original = await receiveSubmission(c, 'older', { ...input('older'), destination: 'India' });
+    await db.leadSubmission.update({ where: { id: original.id }, data: { createdAt: new Date(Date.now() - 25 * 60 * 60_000) } });
+    await processSubmission(original.id);
+    for (const destination of ['India', 'Japan']) {
+      const row = await receiveSubmission(c, destination, { ...input(destination), destination });
+      await processSubmission(row.id);
+    }
+    expect(await db.lead.count({ where: { organizationId } })).toBe(3);
+    expect(await db.contact.count({ where: { organizationId } })).toBe(1);
+  });
+  it('flags a shared phone with a different email and avoids linking the lead to the other contact', async () => {
+    const c = await connection();
+    const first = await receiveSubmission(c, 'first', input('first'));
+    await processSubmission(first.id);
+    const second = await receiveSubmission(c, 'second', { ...input('second'), name: 'Shared phone', email: 'another@example.com' });
+    await processSubmission(second.id);
+
+    const saved = await db.leadSubmission.findUniqueOrThrow({ where: { id: second.id }, include: { lead: true } });
+    expect(saved.lead).toMatchObject({ contactId: null, customerEmail: 'another@example.com', metadata: { contactMatchNeedsReview: true } });
+    expect(await db.contact.findFirst({ where: { organizationId } })).toMatchObject({ email: 'jane@example.com' });
+    const intake = await (await settings(req('lead-intake', undefined, ownerToken))).json();
+    expect(intake.submissions.find((row: { id: string }) => row.id === second.id)).toMatchObject({ contactMatchNeedsReview: true });
+  });
+  it('reuses the lead when a hosted form sends the same trip request twice', async () => {
+    const c = await connection('hosted_form');
+    const body = { name: 'Jane', phone: '+919876543210', email: 'jane@example.com', destination: 'India', tourType: 'Family' };
+    const submit = () => submitHostedForm(req(`public/enquiry/${c.id}`, body), { params: Promise.resolve({ connectionId: c.id }) });
+    const responses = await Promise.all([submit(), submit()]);
+    expect(responses.map(response => response.status)).toEqual([201, 201]);
+    const results = await Promise.all(responses.map(response => response.json()));
+    expect(results[0].leadId).toBe(results[1].leadId);
+    expect(await db.lead.count({ where: { organizationId } })).toBe(1);
+    expect(await db.leadSubmission.count({ where: { connectionId: c.id } })).toBe(2);
   });
   it('authenticates Google webhooks and captures exact form attribution', async () => {
     const c = await connection('google_ads'); const context = { params: Promise.resolve({ connectionId: c.id }) };

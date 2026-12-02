@@ -6,7 +6,7 @@ import { authenticateRequest, type AuthContext } from '@/lib/api-auth';
 import { contactScope, managesLeads } from '@/lib/lead-access';
 import { canAccessCallRecord, getAttendedStaffUserId } from '@/lib/call-access';
 import { CreateEnquirySchema } from '@/lib/enquiry-fields';
-import { EnquiryError, createEnquiryContact, enquiryErrorResponse, enquiryInclude, lockAgency, resolveNewOwner } from '@/lib/enquiry-server';
+import { EnquiryError, createEnquiryContact, enquiryErrorResponse, enquiryInclude, isAssignable, lockAgency, resolveNewOwner } from '@/lib/enquiry-server';
 
 export const runtime = 'nodejs';
 
@@ -54,7 +54,10 @@ export async function GET(req: NextRequest, context: Context) {
   const lead = contact ? null : await db.lead.findFirst({ where: { organizationId: auth!.organizationId, callId: call.id }, orderBy: { createdAt: 'desc' }, select: { customerEmail: true, metadata: true } });
   const leadMeta = (lead?.metadata as Record<string, unknown> | null) || {};
 
-  const assignedToId = contact ? contact.assignedToId : getAttendedStaffUserId(call);
+  const attendedStaff = contact ? null : getAttendedStaffUserId(call);
+  const assignedToId = contact
+    ? contact.assignedToId
+    : attendedStaff && await isAssignable(db, auth!.organizationId, attendedStaff) ? attendedStaff : null;
   return NextResponse.json({
     api_id: `api_${crypto.randomBytes(8).toString('hex')}`,
     call: { id: call.id, direction: call.direction, status: call.status, startedAt: call.startedAt, enquiryContactId: call.enquiryContactId },

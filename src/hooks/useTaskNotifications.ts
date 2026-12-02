@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import { useConsole } from '@/context/ConsoleContext';
+import { isAssignableRole } from '@/lib/enquiry-fields';
 
 export type TaskNotificationType = 'task_overdue' | 'upcoming_reminder' | 'task_rescheduled' | 'task_assigned';
 
@@ -244,7 +245,7 @@ export function useTaskNotifications() {
       }
 
       // 4. TASK ASSIGNED (Assigned to logged-in user)
-      if (lead.assignedToId === currentUser.id && lead.assignedAt) {
+      if (isAssignableRole(currentOrg?.role) && lead.assignedToId === currentUser.id && lead.assignedAt) {
         const notifId = `assigned-${lead.id}-${lead.assignedAt}`;
         notifications.push({
           id: notifId,

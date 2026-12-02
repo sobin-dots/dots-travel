@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
       }
 
       // If no transcript text is stored yet, but the call has an audio recording URL, auto-transcribe on demand
-      if (!textToAnalyze && call.recordings && call.recordings.length > 0) {
+      if (!textToAnalyze && call.recordingEnabled && call.transcriptionEnabled && call.recordings.length > 0) {
         const bestRec =
           [...call.recordings].sort(
             (a, b) => Number(b.durationSeconds || 0) - Number(a.durationSeconds || 0)

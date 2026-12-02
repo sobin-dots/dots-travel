@@ -1394,7 +1394,11 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         const cleanDestination = callDestination.trim().replace(/[^\d+]/g, '');
         const callerId = endpointConfig.callerId || '+918065531234';
         console.log('[WebPhone] Placing outgoing call to:', cleanDestination, 'from callerId:', callerId);
-        const sipHeaders: Record<string, string> = { 'X-PH-callerId': callerId };
+        const sipHeaders: Record<string, string> = {
+          'X-PH-callerId': callerId,
+          'X-PH-recordCall': callRecord ? '1' : '0',
+          'X-PH-transcribeCall': callRecord && callTranscribe ? '1' : '0',
+        };
         if (currentUser?.id) sipHeaders['X-PH-actorUserId'] = String(currentUser.id);
         if (currentUser?.email) sipHeaders['X-PH-actorEmail'] = String(currentUser.email);
         if (currentUser?.name) sipHeaders['X-PH-actorName'] = String(currentUser.name);
@@ -1577,7 +1581,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
             mode: callMode,
             forwardTo: (callMode === 'bridge' || callMode === 'forward') ? callForwardTo : undefined,
             record: callRecord,
-            transcribe: callTranscribe,
+            transcribe: callRecord && callTranscribe,
           }),
         });
         const data = await res.json();

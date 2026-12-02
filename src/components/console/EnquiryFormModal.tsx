@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { useConsole } from '@/context/ConsoleContext';
 import { contactValuesFromForm } from '@/lib/contact-fields';
-import { ENQUIRY_STATUSES, ENQUIRY_STATUS_LABELS, ENQUIRY_TAGS, ENQUIRY_TAG_LABELS, STANDARD_LEAD_SOURCES, parseTagInput } from '@/lib/enquiry-fields';
+import { ENQUIRY_STATUSES, ENQUIRY_STATUS_LABELS, ENQUIRY_TAGS, ENQUIRY_TAG_LABELS, STANDARD_LEAD_SOURCES, isAssignableRole, parseTagInput } from '@/lib/enquiry-fields';
 import { ContactDetailsFields } from './ContactDetailsFields';
 
 interface Props {
@@ -34,7 +34,7 @@ export function EnquiryFormModal({ callId, contact, onClose, onSaved }: Props) {
   const inFlight = useRef(false);
 
   const staff = useMemo(
-    () => staffList.filter(member => member.status === 'active' && member.role !== 'viewer' && member.receivesLeads === true),
+    () => staffList.filter(member => member.status === 'active' && isAssignableRole(member.role) && member.receivesLeads === true),
     [staffList]
   );
 
@@ -186,7 +186,7 @@ export function EnquiryFormModal({ callId, contact, onClose, onSaved }: Props) {
                     : <option value="">Unassigned</option>}
                   {ownerOptions.map(member => <option key={member.id} value={member.id}>{member.name}{member.id === currentUser?.id ? ' (me)' : ''}</option>)}
                   {mode === 'edit' && contact?.assignedToId === assignedToId && !ownerOptions.some(member => member.id === assignedToId) && (
-                    <option value={assignedToId}>{contact?.assignedTo?.name || staffList.find(member => member.id === assignedToId)?.name || 'Current owner'}</option>
+                    <option value={assignedToId} disabled>{contact?.assignedTo?.name || staffList.find(member => member.id === assignedToId)?.name || 'Current owner'}</option>
                   )}
                 </select>
                 {ownerLocked && <span className="text-[11px] text-zinc-500">Only an admin can change the owner of an assigned enquiry.</span>}

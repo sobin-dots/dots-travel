@@ -76,6 +76,8 @@ type Submission = {
   attempts: number;
   error: string | null;
   leadId: string | null;
+  linkedToExistingLead?: boolean;
+  contactMatchNeedsReview?: boolean;
   payload?: any;
   createdAt: string;
   lead?: {
@@ -139,14 +141,15 @@ export default function LeadIntakeSettings() {
     router.push(`/console/leads?leadId=${leadId}`);
   };
 
-  const handleUpdateTemperature = async (submissionId: string, leadId: string | null | undefined, temperature: 'hot' | 'warm' | 'cold') => {
+  const handleUpdateTemperature = async (leadId: string | null | undefined, temperature: 'hot' | 'warm' | 'cold') => {
+    if (!leadId) return;
     // Optimistic UI update
     setData((prev) => {
       if (!prev) return prev;
       return {
         ...prev,
         submissions: prev.submissions.map((sub) => {
-          if (sub.id === submissionId && sub.lead) {
+          if (sub.leadId === leadId && sub.lead) {
             return {
               ...sub,
               lead: {
@@ -833,9 +836,10 @@ export default function LeadIntakeSettings() {
                               {s.status === 'processed' && (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-950/80 border border-emerald-800/80 text-emerald-300">
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                                  Processed
+                                  {s.linkedToExistingLead ? 'Linked to existing lead' : 'Processed'}
                                 </span>
                               )}
+                              {s.contactMatchNeedsReview && <p className="text-xs text-amber-300">Review contact match</p>}
                               {['pending', 'processing'].includes(s.status) && (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-950/80 border border-amber-800/80 text-amber-300">
                                   <Clock className="w-3.5 h-3.5 text-amber-400 animate-spin" />
@@ -867,7 +871,7 @@ export default function LeadIntakeSettings() {
                               aria-label={`Tag of ${cust.name}`}
                               disabled={busy || !s.leadId}
                               value={s.lead?.temperature || 'warm'}
-                              onChange={(e) => handleUpdateTemperature(s.id, s.leadId, e.target.value as EnquiryTag)}
+                              onChange={(e) => handleUpdateTemperature(s.leadId, e.target.value as EnquiryTag)}
                               className={`${controlStyle} border ${tagStyle[(s.lead?.temperature as EnquiryTag) || 'warm'] || 'border-zinc-700'}`}
                             >
                               {ENQUIRY_TAGS.map((tag) => (
@@ -957,13 +961,14 @@ export default function LeadIntakeSettings() {
                       </div>
 
                       {/* Status & Action */}
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {s.status === 'processed' && (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950/80 border border-emerald-800/80 text-emerald-300">
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                            Processed
+                            {s.linkedToExistingLead ? 'Linked to existing lead' : 'Processed'}
                           </span>
                         )}
+                        {s.contactMatchNeedsReview && <span className="text-xs text-amber-300">Review contact match</span>}
                         {['pending', 'processing'].includes(s.status) && (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-950/80 border border-amber-800/80 text-amber-300">
                             <Clock className="w-3.5 h-3.5 text-amber-400 animate-spin" />
@@ -975,7 +980,7 @@ export default function LeadIntakeSettings() {
                             aria-label={`Tag of ${cust.name}`}
                             disabled={busy}
                             value={s.lead?.temperature || 'warm'}
-                            onChange={(e) => handleUpdateTemperature(s.id, s.leadId, e.target.value as EnquiryTag)}
+                            onChange={(e) => handleUpdateTemperature(s.leadId, e.target.value as EnquiryTag)}
                             className={`${controlStyle} border ${tagStyle[(s.lead?.temperature as EnquiryTag) || 'warm'] || 'border-zinc-700'}`}
                           >
                             {ENQUIRY_TAGS.map((tag) => (
@@ -1624,7 +1629,7 @@ ${JSON.stringify(samplePayload, null, 2)}`;
                 Enrolled Team Members & Lead Routing
               </h3>
               <p className="text-xs text-zinc-400 mt-1">
-                Staff with <span className="text-zinc-200 font-medium">Receives Leads</span> enabled appear in enquiry assignment, the round-robin pool and incoming-call rotation. Browser phone status only affects whether they can answer a call at that moment.
+                Sales and Operator staff with <span className="text-zinc-200 font-medium">Receives Leads</span> enabled appear in enquiry assignment, lead round-robin, and incoming-call rotation. A busy or offline phone only affects incoming calls.
               </p>
               <button
                 type="button"
@@ -1637,9 +1642,8 @@ ${JSON.stringify(samplePayload, null, 2)}`;
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              {data?.members
-                .filter((m) => m.role !== 'viewer')
-                .map((m) => (
+              {data?.members.length === 0 && <p className="text-xs text-zinc-400">Add a Sales or Operator staff member to set up routing.</p>}
+              {data?.members.map((m) => (
                   <div
                     key={m.id}
                     className="p-4 rounded-xl bg-zinc-900 border border-zinc-800 flex items-start justify-between gap-3"
@@ -1652,7 +1656,7 @@ ${JSON.stringify(samplePayload, null, 2)}`;
                         <div className="font-medium text-sm text-white flex items-center gap-2">
                           {m.user.name}
                           <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
-                            {m.role === 'operator' ? 'sales' : m.role}
+                            {m.role}
                           </span>
                         </div>
                         {m.phoneReadiness && (

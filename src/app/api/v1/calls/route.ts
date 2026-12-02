@@ -345,12 +345,13 @@ export async function POST(req: NextRequest) {
 
     // Resolve transcription policy cascade:
     // Org default -> PhoneNumber setting -> Per-call request override
-    const resolvedTranscription =
+    const resolvedTranscription = record && (
       transcribe !== undefined
         ? transcribe
         : phoneNumber.transcribeEnabled !== undefined
         ? phoneNumber.transcribeEnabled
-        : phoneNumber.organization.transcriptionDefaultEnabled;
+        : phoneNumber.organization.transcriptionDefaultEnabled
+    );
 
     const resolvedLanguage = transcriptionLanguage || phoneNumber.transcriptionLanguage || 'en-US';
 
@@ -416,6 +417,11 @@ export async function POST(req: NextRequest) {
       },
     });
     createdCallId = initialCall.id;
+    if (mode !== 'url') {
+      const callbackUrl = new URL(answerUrl);
+      callbackUrl.searchParams.set('callId', initialCall.id);
+      answerUrl = callbackUrl.toString();
+    }
 
     // Invoke Telephony Provider for tenant
     const provider = await getTenantTelephonyProvider(auth!.organizationId);
