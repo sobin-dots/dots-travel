@@ -73,8 +73,12 @@ export const LEAD_SOURCE_LABELS: Record<string, string> = {
   manual: 'Other / Manual',
 };
 
-/** Roles that may own an enquiry. Viewers can never be assigned. */
-export const ASSIGNABLE_ROLES = ['owner', 'admin', 'operator', 'sales'] as const;
+/** Roles eligible for new enquiries, follow-up assignments, and incoming calls. */
+export const ASSIGNABLE_ROLES = ['sales', 'operator'] as const;
+
+export function isAssignableRole(role?: string | null) {
+  return ASSIGNABLE_ROLES.some(candidate => candidate === role);
+}
 
 const tagList = z.array(z.string().trim().min(1, 'Tags cannot be empty').max(50)).max(30, 'Use at most 30 tags');
 const workflow = {

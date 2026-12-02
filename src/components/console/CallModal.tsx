@@ -534,7 +534,7 @@ export function CallModal() {
                 </p>
                 <div className="flex items-center gap-2 pt-1 text-[11px] text-emerald-400">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>Zero Mobile Charges • Single-Leg Cost • Cloud 2-Way Recording Active</span>
+                  <span>Zero Mobile Charges • Single-Leg Cost{callRecord ? ' • Cloud 2-Way Recording' : ''}</span>
                 </div>
               </div>
             )}
@@ -581,30 +581,34 @@ export function CallModal() {
                   </p>
                 )}
                 <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  Plivo calls your staff mobile phone first. As soon as you answer, it dials the recipient contact and bridges both parties together into a recorded call.
+                  Plivo calls your staff mobile phone first. As soon as you answer, it dials the recipient contact and connects both parties.
                 </p>
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-2">
+            <label className="flex items-center justify-between pt-2">
               <span className="text-zinc-300">Record Call</span>
               <input
                 type="checkbox"
                 checked={callRecord}
-                onChange={(e) => setCallRecord(e.target.checked)}
+                onChange={(e) => {
+                  setCallRecord(e.target.checked);
+                  if (!e.target.checked) setCallTranscribe(false);
+                }}
                 className="rounded bg-zinc-950 border-zinc-800 text-emerald-600"
               />
-            </div>
+            </label>
 
-            <div className="flex items-center justify-between">
-              <span className="text-zinc-300">Transcribe Audio & Generate Itinerary</span>
+            <label className="flex items-center justify-between">
+              <span className="text-zinc-300">Transcribe Audio & Generate Itinerary{!callRecord && <span className="ml-2 text-xs text-zinc-500">Requires recording</span>}</span>
               <input
                 type="checkbox"
-                checked={callTranscribe}
+                checked={callRecord && callTranscribe}
+                disabled={!callRecord}
                 onChange={(e) => setCallTranscribe(e.target.checked)}
                 className="rounded bg-zinc-950 border-zinc-800 text-emerald-600"
               />
-            </div>
+            </label>
 
             <div className="flex justify-end gap-3 pt-3 border-t border-zinc-800">
               <button

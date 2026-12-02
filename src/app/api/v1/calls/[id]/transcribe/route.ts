@@ -35,6 +35,10 @@ export async function POST(
     );
   }
 
+  if (!call.recordingEnabled) {
+    return NextResponse.json({ api_id: 'recording_disabled', error: 'Recording was disabled for this call.' }, { status: 400 });
+  }
+
   // If no recording in DB yet, try to discover recordings from Plivo carrier (supporting tenant BYOK credentials)
   if (call.recordings.length === 0 && call.plivoCallUuid) {
     let plivoAuthId = process.env.PLIVO_AUTH_ID;

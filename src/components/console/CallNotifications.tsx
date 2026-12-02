@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useConsole } from '@/context/ConsoleContext';
+import { isAssignableRole } from '@/lib/enquiry-fields';
 
 export function CallNotifications() {
   const { incomingCall, webPhoneStatus, webPhoneError, initWebPhone, authFetch, bearerToken, currentOrg, leadsList, currentUser } = useConsole();
@@ -15,7 +16,7 @@ export function CallNotifications() {
 
   // Monitor newly assigned tasks/leads and follow-ups due now
   useEffect(() => {
-    if (!currentUser?.id || !leadsList?.length) return;
+    if (!isAssignableRole(currentOrg?.role) || !currentUser?.id || !leadsList?.length) return;
     const now = Date.now();
 
     const currentAssigned = new Set<string>();
@@ -65,7 +66,7 @@ export function CallNotifications() {
     if (!initialSyncDoneRef.current) {
       initialSyncDoneRef.current = true;
     }
-  }, [leadsList, currentUser?.id]);
+  }, [leadsList, currentUser?.id, currentOrg?.role]);
   useEffect(() => { setPermission('Notification' in window ? Notification.permission : 'unsupported'); }, []);
   useEffect(() => {
     if (!bearerToken || currentOrg?.role === 'viewer') return;

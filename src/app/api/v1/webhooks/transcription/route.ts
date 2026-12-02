@@ -23,8 +23,9 @@ export async function POST(req: NextRequest) {
     if (recordingId) {
       const recording = await db.recording.findUnique({
         where: { plivoRecordingId: recordingId },
+        include: { call: { select: { recordingEnabled: true, transcriptionEnabled: true } } },
       });
-      if (recording?.recordingUrl && recording.organizationId) {
+      if (recording?.recordingUrl && recording.call?.recordingEnabled && recording.call.transcriptionEnabled) {
         const existingWhisper = await db.transcription.findFirst({
           where: {
             recordingId: recording.id,

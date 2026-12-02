@@ -138,6 +138,7 @@ export async function GET(
       (retryMode || !state.callStatusChecked);
 
     const needsRecordingSync =
+      currentCall.recordingEnabled &&
       currentCall.recordings.length === 0 &&
       Boolean(currentCall.plivoCallUuid) &&
       (retryMode || currentCall.status === 'in-progress' || !state.recordingChecked);
@@ -177,6 +178,7 @@ export async function GET(
     // Carrier Realtime Sync: If call has no recordings yet, query Plivo API once (or when in-progress / manual retry)
     if (
       currentCall &&
+      currentCall.recordingEnabled &&
       currentCall.recordings.length === 0 &&
       currentCall.plivoCallUuid &&
       (retryMode || currentCall.status === 'in-progress' || !state.recordingChecked)
@@ -256,6 +258,7 @@ export async function GET(
     // Direct OpenAI Auto-Transcription: Attempt once per call (unless manual retry)
     if (
       currentCall &&
+      currentCall.recordingEnabled && currentCall.transcriptionEnabled &&
       currentCall.recordings.length > 0 &&
       !currentCall.transcriptions.some(
         (t) => t.source === 'openai_whisper' && t.text && t.text.trim().length > 0
@@ -331,11 +334,13 @@ export async function GET(
     (retryMode || !currentSyncState?.callStatusChecked);
 
   const shouldSyncRecording =
+    call.recordingEnabled &&
     call.recordings.length === 0 &&
     Boolean(call.plivoCallUuid) &&
     (retryMode || call.status === 'in-progress' || !currentSyncState?.recordingChecked);
 
   const shouldSyncTranscription =
+    call.recordingEnabled && call.transcriptionEnabled &&
     call.recordings.length > 0 &&
     !call.transcriptions.some(
       (t) => t.source === 'openai_whisper' && t.text && t.text.trim().length > 0
@@ -385,11 +390,13 @@ export async function GET(
     : [];
 
   const isRecordingProcessing =
+    call.recordingEnabled &&
     singleRecordings.length === 0 &&
     call.status === 'in-progress' &&
     !finalSyncState?.recordingError;
 
   const isTranscriptionProcessing =
+    call.recordingEnabled && call.transcriptionEnabled &&
     singleRecordings.length > 0 &&
     call.transcriptions.length === 0 &&
     !finalSyncState?.transcriptionAttempted &&

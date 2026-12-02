@@ -32,7 +32,7 @@ export async function isAssignable(tx: Prisma.TransactionClient, organizationId:
 
 export async function assertAssignable(tx: Prisma.TransactionClient, organizationId: string, userId: string) {
   if (!(await isAssignable(tx, organizationId, userId))) {
-    throw new EnquiryError('Choose an active staff member enrolled to receive leads', 400, 'invalid_assignee');
+    throw new EnquiryError('Choose an active Sales or Operator staff member with Receives Leads enabled', 400, 'invalid_assignee');
   }
 }
 

@@ -106,9 +106,10 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
   const effectiveBaseUrl = resolved?.effectiveBaseUrl || requestBase.trim().replace(/\/+$/, '');
   const orgWebhookUrls = resolved?.webhookUrls || null;
 
-  const recordActionUrl =
+  const recordActionUrl = new URL(
     orgWebhookUrls?.voiceRecord ||
-    `${effectiveBaseUrl}/api/v1/webhooks/voice/record${effectiveOrgId ? `?orgId=${effectiveOrgId}` : ''}`;
+    `${effectiveBaseUrl}/api/v1/webhooks/voice/record?orgId=${effectiveOrgId}`
+  );
   const dialActionUrl =
     orgWebhookUrls?.voiceFallback ||
     `${effectiveBaseUrl}/api/v1/webhooks/voice/fallback${effectiveOrgId ? `?orgId=${effectiveOrgId}` : ''}`;
@@ -128,6 +129,32 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
       params.callDirection === 'outbound' ||
       customCallerIdHeader
   );
+  const outboundCallId = urlObj.searchParams.get('callId');
+  const isOutboundCall = isSipEndpointCall || isBridgeCall || !!outboundCallId || mode === 'forward';
+  const outboundCall = isOutboundCall && (outboundCallId || callUuid)
+    ? await db.call.findFirst({
+        where: { organizationId: effectiveOrgId, direction: 'outbound', ...(outboundCallId ? { id: outboundCallId } : { plivoCallUuid: callUuid }) },
+      })
+    : null;
+  const enabledSipOption = (name: string) => Object.entries(params)
+    .some(([key, value]) => key.toLowerCase() === `x-ph-${name}` && value === '1');
+  const browserRecordingRequested = isSipEndpointCall && !outboundCallId && enabledSipOption('recordcall');
+  const recordingEnabled = outboundCall?.recordingEnabled ?? (!isOutboundCall || browserRecordingRequested);
+  const transcriptionEnabled = recordingEnabled && (outboundCall?.transcriptionEnabled ?? enabledSipOption('transcribecall'));
+
+  if (outboundCall) recordActionUrl.searchParams.set('callId', outboundCall.id);
+  else if (callUuid) recordActionUrl.searchParams.set('callUuid', callUuid);
+  const recordConversation = () => {
+    if (recordingEnabled) builder.record({
+      action: recordActionUrl.toString(),
+      startOnDialAnswer: true,
+      redirect: false,
+      maxLength: 3600,
+      recordSession: true,
+      recordChannelType: 'mono',
+      playBeep: false,
+    });
+  };
 
   const resolvedCallerId =
     customCallerIdHeader ||
@@ -137,22 +164,13 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
 
   if (isSipEndpointCall && destinationNumber) {
     // Outbound call originating from in-browser WebRTC Web Phone
-    builder
-      .record({
-        action: recordActionUrl,
-        startOnDialAnswer: true,
-        redirect: false,
-        maxLength: 3600,
-        recordSession: true,
-        recordChannelType: 'mono',
-        playBeep: false,
-      })
-      .dial(destinationNumber, {
-        ...(resolvedCallerId ? { callerId: resolvedCallerId } : {}),
-        dialMusic: 'real',
-        callbackUrl: dialCallbackUrl,
-        callbackMethod: 'POST',
-      });
+    recordConversation();
+    builder.dial(destinationNumber, {
+      ...(resolvedCallerId ? { callerId: resolvedCallerId } : {}),
+      dialMusic: 'real',
+      callbackUrl: dialCallbackUrl,
+      callbackMethod: 'POST',
+    });
   } else if (isBridgeCall) {
     // Mobile Phone Bridge mode: Plivo called the Staff / Agent's mobile phone first.
     // Now that the agent answered, play a brief whisper and dial the recipient customer (connectTo).
@@ -162,43 +180,26 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
       return new NextResponse(builder.hangup().toXml(), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
     }
     const callerId = resolvedCallerId || params.From || params.from || '';
-    builder
-      .speak('Connecting you to the customer now. This call is recorded.', {
-        voice: 'WOMAN',
-        language: 'en-US',
-      })
-      .record({
-        action: recordActionUrl,
-        startOnDialAnswer: true,
-        redirect: false,
-        maxLength: 3600,
-        recordSession: true,
-        recordChannelType: 'mono',
-        playBeep: false,
-      })
-      .dial(targetCustomer, {
-        ...(callerId ? { callerId } : {}),
-      });
+    builder.speak(recordingEnabled ? 'Connecting you to the customer now. This call is recorded.' : 'Connecting you to the customer now.', {
+      voice: 'WOMAN',
+      language: 'en-US',
+    });
+    recordConversation();
+    builder.dial(targetCustomer, {
+      ...(callerId ? { callerId } : {}),
+    });
   } else if (mode === 'forward' && forwardTo) {
     const callerId = params.From || params.from || resolvedCallerId;
-    builder
-      .speak('Connecting you to your live conversation. This call is recorded.', {
-        voice: 'WOMAN',
-        language: 'en-US',
-      })
-      .record({
-        action: recordActionUrl,
-        startOnDialAnswer: true,
-        redirect: false,
-        maxLength: 3600,
-        recordSession: true,
-        recordChannelType: 'mono',
-        playBeep: false,
-      })
-      .dial(forwardTo, {
-        callerId,
-      });
+    builder.speak(recordingEnabled ? 'Connecting you to your live conversation. This call is recorded.' : 'Connecting you to your live conversation.', {
+      voice: 'WOMAN',
+      language: 'en-US',
+    });
+    recordConversation();
+    builder.dial(forwardTo, { callerId });
   } else if (mode === 'voicemail') {
+    if (!recordingEnabled) {
+      return new NextResponse(builder.hangup().toXml(), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
+    }
     builder
       .speak('Please leave your message after the tone. Press pound when finished.', {
         voice: 'WOMAN',
@@ -206,7 +207,7 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
       })
       .record({
         maxLength: 120,
-        action: recordActionUrl,
+        action: recordActionUrl.toString(),
         playBeep: true,
       });
   } else {
@@ -224,53 +225,35 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
     inboundCallHandled = true;
 
     if (targetForward) {
-      builder
-        .record({
-          action: recordActionUrl,
-          startOnDialAnswer: true,
-          redirect: false,
-          maxLength: 3600,
-          recordSession: true,
-          recordChannelType: 'mono',
-          playBeep: false,
-        })
-        .dial(targetForward, {
-          callerId: callerPhone,
-          timeLimit: 3600,
-          timeout: 25,
-          action: dialActionUrl,
-          method: 'POST',
-          redirect: true,
-          callbackUrl: dialCallbackUrl,
-          callbackMethod: 'POST',
-        });
+      recordConversation();
+      builder.dial(targetForward, {
+        callerId: callerPhone,
+        timeLimit: 3600,
+        timeout: 25,
+        action: dialActionUrl,
+        method: 'POST',
+        redirect: true,
+        callbackUrl: dialCallbackUrl,
+        callbackMethod: 'POST',
+      });
     } else {
       const sipEndpoint = reservation.sipUri;
 
       if (sipEndpoint) {
         // Ring the responsible salesperson first. The Dial action retries available
         // round-robin backups only after this attempt fails.
-        builder
-          .record({
-            action: recordActionUrl,
-            startOnDialAnswer: true,
-            redirect: false,
-            maxLength: 3600,
-            recordSession: true,
-            recordChannelType: 'mono',
-            playBeep: false,
-          })
-          .dial(sipEndpoint, {
-            callerId: callerPhone,
-            timeLimit: 3600,
-            timeout: 15,
-            dialMusic: 'real',
-            action: dialAttemptUrl(dialActionUrl, callRoutingState(reservation.call.requestedParams).dialAttempt),
-            method: 'POST',
-            redirect: true,
-            callbackUrl: dialAttemptUrl(dialCallbackUrl, callRoutingState(reservation.call.requestedParams).dialAttempt),
-            callbackMethod: 'POST',
-          });
+        recordConversation();
+        builder.dial(sipEndpoint, {
+          callerId: callerPhone,
+          timeLimit: 3600,
+          timeout: 15,
+          dialMusic: 'real',
+          action: dialAttemptUrl(dialActionUrl, callRoutingState(reservation.call.requestedParams).dialAttempt),
+          method: 'POST',
+          redirect: true,
+          callbackUrl: dialAttemptUrl(dialCallbackUrl, callRoutingState(reservation.call.requestedParams).dialAttempt),
+          callbackMethod: 'POST',
+        });
       } else {
         // No WebRTC SIP endpoint configured -> connect to AI agent voicemail
         builder
@@ -283,7 +266,7 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
           )
           .record({
             maxLength: 180,
-            action: recordActionUrl,
+            action: recordActionUrl.toString(),
             playBeep: true,
           })
           .wait(5);
@@ -312,8 +295,8 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
 
   // Update Call state in DB
   try {
-    const existingCall = await db.call.findUnique({
-      where: { plivoCallUuid: callUuid },
+    const existingCall = outboundCall ?? await db.call.findFirst({
+      where: { plivoCallUuid: callUuid, organizationId: effectiveOrgId },
     });
 
     if (existingCall) {
@@ -344,7 +327,7 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
           webhookEventId,
         },
       });
-    } else if (isSipEndpointCall) {
+    } else if (isSipEndpointCall && !outboundCallId) {
       if (effectiveOrgId) {
         const actorUserId = params['X-PH-actorUserId'] || params['x-ph-actoruserid'] || undefined;
         const actorName = params['X-PH-actorName'] || params['x-ph-actorname'] || undefined;
@@ -359,8 +342,8 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
               to: destinationNumber || 'Unknown',
               direction: 'outbound',
               status: 'ringing',
-              recordingEnabled: true,
-              transcriptionEnabled: true,
+              recordingEnabled,
+              transcriptionEnabled,
               transcriptionLanguage: 'en-US',
               answeredAt: null,
               requestedMode: 'browser',
@@ -386,7 +369,7 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
           });
         }
       }
-    } else {
+    } else if (!isOutboundCall) {
       // Inbound call from customer to virtual number
       if (effectiveOrgId) {
         const callerPhone = params.From || params.from || 'Unknown Caller';

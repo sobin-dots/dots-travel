@@ -28,6 +28,9 @@ export async function POST(
       { status: 404 }
     );
   }
+  if (recording.call?.recordingEnabled === false) {
+    return NextResponse.json({ api_id: 'recording_disabled', error: 'Recording was disabled for this call.' }, { status: 400 });
+  }
 
   let body: any = {};
   try {

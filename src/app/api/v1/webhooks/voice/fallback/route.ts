@@ -108,8 +108,10 @@ async function handleFallbackOrDialAction(req: NextRequest) {
       builder.dial(next.sipUri, { callerId: next.call.from, timeLimit: 3600, timeout: 15, dialMusic: 'real',
         action: dialAttemptUrl(actionUrl, nextAttempt), method: 'POST', redirect: true,
         callbackUrl: dialAttemptUrl(`${effectiveBaseUrl}/api/v1/webhooks/voice/dial?orgId=${effectiveOrgId}`, nextAttempt), callbackMethod: 'POST' });
-    } else {
+    } else if (next.call.recordingEnabled) {
       // Keep voicemail available after the responsible person and eligible backups cannot answer.
+      const voicemailActionUrl = new URL(recordActionUrl);
+      voicemailActionUrl.searchParams.set('callUuid', callUuid);
       builder
         .speak(
           'Hello! Welcome to 3dots AI Travel Concierge. Our travel specialists are currently assisting other travelers. Please describe your dream vacation, destination, dates, and budget after the beep, and we will prepare a personalized itinerary for you.',
@@ -120,10 +122,12 @@ async function handleFallbackOrDialAction(req: NextRequest) {
         )
         .record({
           maxLength: 180,
-          action: recordActionUrl,
+          action: voicemailActionUrl.toString(),
           playBeep: true,
         })
         .wait(5);
+    } else {
+      builder.hangup();
     }
   }
 

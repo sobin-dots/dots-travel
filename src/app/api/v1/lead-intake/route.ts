@@ -6,6 +6,7 @@ import { encryptData } from '@/lib/crypto';
 import { connectionSecrets } from '@/lib/lead-intake/service';
 import { providers } from '@/lib/lead-intake/normalize';
 import { phoneReadiness } from '@/lib/telephony/phone-readiness';
+import { ASSIGNABLE_ROLES } from '@/lib/enquiry-fields';
 
 export const runtime = 'nodejs';
 const connectionSchema = z.object({
@@ -45,13 +46,20 @@ export async function GET(req: NextRequest) {
             stage: true,
             temperature: true,
             assignedTo: { select: { name: true } },
+            metadata: true,
+            submissions: {
+              where: { status: 'processed' },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+              take: 1,
+              select: { id: true },
+            },
           },
         },
       },
       orderBy: { createdAt: 'desc' },
       take: 50,
     }),
-    db.membership.findMany({ where: { organizationId }, select: { id: true, userId: true, role: true, receivesLeads: true, availableForLeads: true, voiceBusy: true, voicePresenceAt: true, voiceEndpoint: true, user: { select: { name: true, status: true } } } }),
+    db.membership.findMany({ where: { organizationId, role: { in: [...ASSIGNABLE_ROLES] } }, select: { id: true, userId: true, role: true, receivesLeads: true, availableForLeads: true, voiceBusy: true, voicePresenceAt: true, voiceEndpoint: true, user: { select: { name: true, status: true } } } }),
     db.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { firstContactMinutes: true } }),
     db.leadSubmission.count({ where: { organizationId, status: 'failed' } }),
   ]);
@@ -71,8 +79,19 @@ export async function GET(req: NextRequest) {
       webhookSecret,
     };
   });
+  const publicSubmissions = submissions.map(({ lead, ...submission }) => {
+    if (!lead) return { ...submission, lead: null };
+    const { metadata, submissions: linkedSubmissions, ...summary } = lead;
+    const originalSubmission = linkedSubmissions[0];
+    return {
+      ...submission,
+      lead: summary,
+      linkedToExistingLead: !!originalSubmission && originalSubmission.id !== submission.id,
+      contactMatchNeedsReview: !!metadata && typeof metadata === 'object' && !Array.isArray(metadata) && metadata.contactMatchNeedsReview === true,
+    };
+  });
   const publicMembers = members.map(({ voiceEndpoint, ...member }) => ({ ...member, phoneReadiness: phoneReadiness({ ...member, voiceEndpoint }) }));
-  return NextResponse.json({ connections: safeConnections, submissions, members: publicMembers, failedCount, ...organization, workerConfigured: !!process.env.LEAD_INTAKE_WORKER_SECRET, emailAlertsConfigured: !!process.env.RESEND_API_KEY && !!process.env.RESEND_FROM_EMAIL }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ connections: safeConnections, submissions: publicSubmissions, members: publicMembers, failedCount, ...organization, workerConfigured: !!process.env.LEAD_INTAKE_WORKER_SECRET, emailAlertsConfigured: !!process.env.RESEND_API_KEY && !!process.env.RESEND_FROM_EMAIL }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(req: NextRequest) {
@@ -101,7 +120,7 @@ export async function PATCH(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: 'Invalid settings' }, { status: 400 });
   const body = parsed.data; const organizationId = auth!.organizationId;
   let count = 1;
-  if (body.action === 'member') count = (await db.membership.updateMany({ where: { id: body.membershipId, organizationId, role: { not: 'viewer' } }, data: { receivesLeads: body.receivesLeads, availableForLeads: body.receivesLeads } })).count;
+  if (body.action === 'member') count = (await db.membership.updateMany({ where: { id: body.membershipId, organizationId, role: { in: [...ASSIGNABLE_ROLES] } }, data: { receivesLeads: body.receivesLeads, availableForLeads: body.receivesLeads } })).count;
   if (body.action === 'deadline') await db.organization.update({ where: { id: organizationId }, data: { firstContactMinutes: body.minutes } });
   if (body.action === 'connection') count = (await db.leadConnection.updateMany({ where: { id: body.id, organizationId }, data: { enabled: body.enabled } })).count;
   if (body.action === 'retry') count = (await db.leadSubmission.updateMany({ where: { id: body.id, organizationId, status: 'failed' }, data: { status: 'pending', attempts: 0, nextAttemptAt: new Date(), error: null } })).count;

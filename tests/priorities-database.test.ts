@@ -17,6 +17,9 @@ import { POST as dial } from '@/app/api/v1/webhooks/voice/dial/route';
 import { POST as ringStatus } from '@/app/api/v1/webhooks/voice/status/route';
 import { POST as fallback } from '@/app/api/v1/webhooks/voice/fallback/route';
 import { POST as answer } from '@/app/api/v1/webhooks/voice/answer/route';
+import { POST as receiveRecording } from '@/app/api/v1/webhooks/voice/record/route';
+import { POST as receiveTranscription } from '@/app/api/v1/webhooks/transcription/route';
+import * as transcriptionService from '@/lib/openai-transcribe';
 import { GET as endpoint } from '@/app/api/v1/telephony/endpoint/route';
 import { POST as presence } from '@/app/api/v1/telephony/presence/route';
 import { GET as organizationSettings } from '@/app/api/v1/settings/route';
@@ -167,6 +170,49 @@ suite('Itinerary alternatives, exports and inbound call routing', () => {
     expect(inboundFinalStatus(call)).toBe('missed');
     await db.call.update({ where: { id: call.id }, data: { endedAt: new Date(), status: 'missed' } }); await releaseCallAgent(call);
   });
+  it.each([
+    { record: '0', transcribe: '0', recordingEnabled: false, transcriptionEnabled: false },
+    { record: '0', transcribe: '1', recordingEnabled: false, transcriptionEnabled: false },
+    { record: '1', transcribe: '0', recordingEnabled: true, transcriptionEnabled: false },
+    { record: '1', transcribe: '1', recordingEnabled: true, transcriptionEnabled: true },
+  ])('honors browser recording $record and transcription $transcribe', async ({ record, transcribe, recordingEnabled, transcriptionEnabled }) => {
+    const CallUUID = randomUUID();
+    const response = await answer(signed('answer', {
+      CallUUID, From: 'sip:agent@example.test', To: '+12025550102', Direction: 'outbound',
+      'X-PH-RecordCall': record, 'x-ph-transcribecall': transcribe,
+    }));
+    expect(response.status).toBe(200);
+    const xml = await response.text();
+    expect(xml).toContain('<Dial');
+    expect(xml.includes('<Record')).toBe(recordingEnabled);
+    expect(await db.call.findUnique({ where: { plivoCallUuid: CallUUID } })).toMatchObject({
+      requestedMode: 'browser', recordingEnabled, transcriptionEnabled,
+    });
+  });
+  it.each([false, true])('respects recording enabled=%s and prevents background transcription with transcription off', async recordingEnabled => {
+    const whisper = vi.spyOn(transcriptionService, 'transcribeAudioFromUrl').mockRejectedValue(new Error('Unexpected automatic transcription'));
+    const call = await db.call.create({ data: {
+      organizationId, plivoCallUuid: randomUUID(), direction: 'outbound', status: 'completed', endedAt: new Date(),
+      from: '+12025550100', to: '+12025550102', recordingEnabled, transcriptionEnabled: false,
+    } });
+    const recordingId = randomUUID();
+    const recordingUrl = `https://media.plivo.com/recordings/${recordingId}.mp3`;
+    const response = await receiveRecording(signedUrl(`http://localhost/api/v1/webhooks/voice/record?orgId=${organizationId}&callId=${call.id}`, {
+      RecordingID: recordingId, RecordUrl: recordingUrl, RecordingDuration: '10',
+    }));
+    expect(await response.json()).toMatchObject({ status: recordingEnabled ? 'ok' : 'ignored_recording_disabled' });
+    expect(await db.recording.count({ where: { callId: call.id } })).toBe(recordingEnabled ? 1 : 0);
+
+    const transcript = await receiveTranscription(signedUrl(`http://localhost/api/v1/webhooks/transcription?orgId=${organizationId}`, {
+      recording_id: recordingId,
+    }));
+    expect(transcript.status).toBe(200);
+    const detail = await getCallDetail(request(`calls/${call.id}?retry=true`), { params: Promise.resolve({ id: call.id }) });
+    expect(detail.status).toBe(200);
+    expect((await detail.json()).call).toMatchObject({ isRecordingProcessing: false, isTranscriptionProcessing: false });
+    expect(whisper).not.toHaveBeenCalled();
+    expect(await db.transcription.count({ where: { callId: call.id } })).toBe(0);
+  });
   it('dials staff first and only the customer on the outbound mobile bridge answer', async () => {
     const callerId = '+12025550100';
     const staff = '+12025550101';
@@ -181,7 +227,7 @@ suite('Itinerary alternatives, exports and inbound call routing', () => {
     const callUuid = randomUUID();
     const createCall = vi.spyOn(PlivoProvider.prototype, 'createCall').mockResolvedValue({ callUuid, apiId: 'test', message: 'Call initiated' });
 
-    const response = await placeCall(request('calls', { phoneNumberId: number.id, mode: 'bridge', to: customer, forwardTo: '+1 (202) 555-0101' }));
+    const response = await placeCall(request('calls', { phoneNumberId: number.id, mode: 'bridge', to: customer, forwardTo: '+1 (202) 555-0101', record: false, transcribe: true }));
     expect(response.status).toBe(201);
     expect(createCall).toHaveBeenCalledOnce();
     const firstLeg = createCall.mock.calls[0][0];
@@ -192,8 +238,11 @@ suite('Itinerary alternatives, exports and inbound call routing', () => {
     const xml = await callback.text();
     expect(xml).toContain(`<Number>${customer}</Number>`);
     expect(xml).not.toContain(`<Number>${staff}</Number>`);
+    expect(xml).not.toContain('<Record');
+    expect(xml).not.toContain('This call is recorded');
     expect(await db.call.findUnique({ where: { plivoCallUuid: callUuid } })).toMatchObject({
       requestedMode: 'bridge', to: customer, status: 'in-progress', answeredAt: expect.any(Date),
+      recordingEnabled: false, transcriptionEnabled: false,
     });
   });
   it('rejects a mobile bridge with the same staff and customer number before calling Plivo', async () => {
@@ -537,7 +586,7 @@ suite('Itinerary alternatives, exports and inbound call routing', () => {
     expect(providerMock.createEndpoint).not.toHaveBeenCalled();
     expect(providerMock.updateEndpoint).toHaveBeenCalledWith('ep-paged', expect.objectContaining({ appId: 'test-app' }));
   });
-  it('routes unassigned inbound calls in round-robin across all online call-capable roles, including admin and owner', async () => {
+  it('excludes Admin and Owner from incoming call routing and retries even with legacy opt-ins', async () => {
     const adminUser = await db.user.create({ data: { name: 'Admin backup', email: `${randomUUID()}@example.test`, passwordHash: 'unused' } });
     users.push(adminUser.id);
     await db.membership.create({
@@ -545,7 +594,7 @@ suite('Itinerary alternatives, exports and inbound call routing', () => {
         organizationId,
         userId: adminUser.id,
         role: 'admin',
-        receivesLeads: false,
+        receivesLeads: true,
         availableForLeads: true,
         voicePresenceAt: new Date(),
         voiceEndpoint: { ...encryptData(JSON.stringify({ username: adminUser.id, sipUri: `sip:${adminUser.id}@phone.plivo.com`, password: 'test-password', endpointId: adminUser.id, authId: 'test' })) },
@@ -554,7 +603,7 @@ suite('Itinerary alternatives, exports and inbound call routing', () => {
     await db.membership.updateMany({
       where: { organizationId, userId: ownerId },
       data: {
-        receivesLeads: false,
+        receivesLeads: true,
         availableForLeads: true,
         voicePresenceAt: new Date(),
         voiceEndpoint: { ...encryptData(JSON.stringify({ username: ownerId, sipUri: `sip:${ownerId}@phone.plivo.com`, password: 'test-password', endpointId: ownerId, authId: 'test' })) },
@@ -564,9 +613,9 @@ suite('Itinerary alternatives, exports and inbound call routing', () => {
     const staffToken = await signAccessToken({ organizationId, userId: adminUser.id, email: 'admin@example.test', role: 'admin' });
     const presenceRes = await presence(request('telephony/presence', { ready: true, busy: false }, 'POST', staffToken));
     expect((await presenceRes.json()).readiness).toMatchObject({
-      canReceiveAssignedCalls: true,
-      canReceiveNewCalls: true,
-      reason: expect.stringContaining('Ready for incoming calls'),
+      canReceiveAssignedCalls: false,
+      canReceiveNewCalls: false,
+      reason: expect.stringContaining('Sales and Operators'),
     });
 
     const uuid = randomUUID();
@@ -578,20 +627,18 @@ suite('Itinerary alternatives, exports and inbound call routing', () => {
     expect(firstXml).toContain(`sip:${call.assignedToId}@phone.plivo.com`);
 
     const failure = { CallUUID: uuid, DialALegUUID: uuid, DialStatus: 'no-answer', DialHangupCause: 'NO_ANSWER' };
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const retryRes = await fallback(signed('fallback', failure, attempt));
-      expect(retryRes.status).toBe(200);
-      const xml = await retryRes.text();
-      expect(xml).toContain(`attempt=${attempt + 1}`);
-      const updated = await db.call.findUniqueOrThrow({ where: { id: call.id } });
-      visited.add(updated.assignedToId!);
-      expect(xml).toContain(`sip:${updated.assignedToId}@phone.plivo.com`);
-    }
-    expect(visited).toEqual(new Set([users[1], users[2], adminUser.id, ownerId]));
+    const retryRes = await fallback(signed('fallback', failure, 0));
+    expect(retryRes.status).toBe(200);
+    const updated = await db.call.findUniqueOrThrow({ where: { id: call.id } });
+    visited.add(updated.assignedToId!);
+    expect(await retryRes.text()).toContain(`sip:${updated.assignedToId}@phone.plivo.com`);
+    expect(visited).toEqual(new Set([users[1], users[2]]));
 
-    const finalRes = await fallback(signed('fallback', failure, 3));
+    const finalRes = await fallback(signed('fallback', failure, 1));
     expect(finalRes.status).toBe(200);
-    expect(await finalRes.text()).toContain('<Speak');
+    const finalXml = await finalRes.text();
+    expect(finalXml).toContain('<Speak');
+    expect(finalXml).not.toContain('<Dial');
   });
   it('refreshes and recovers a desynced browser endpoint password when refresh=1 is requested', async () => {
     const encrypted = encryptData(JSON.stringify({ authId: 'test-auth', authToken: 'test-token', appId: 'test-app' }));

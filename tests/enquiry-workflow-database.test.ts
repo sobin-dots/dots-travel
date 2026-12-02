@@ -164,7 +164,20 @@ suite('Contact-centered enquiry ownership and call conversion', () => {
     const result = await response.json();
     expect(result).toMatchObject({ created: true, converted: true, contact: { assignedToId: userIds[2], enquiryTag: 'hot' } });
     expect(await db.call.findUnique({ where: { id: call.id } })).toMatchObject({ enquiryContactId: result.contact.id, assignedToId: userIds[1] });
-    expect(await db.lead.count({ where: { organizationId } })).toBe(0);
+    expect(await db.lead.findMany({ where: { organizationId } })).toMatchObject([
+      { contactId: result.contact.id, callId: call.id, assignedToId: userIds[2] },
+    ]);
+  });
+
+  it('does not use a legacy Owner call handler as the assignee for a new enquiry', async () => {
+    const call = await savedCall({ assignedToId: userIds[0] });
+    const path = `calls/${call.id}/enquiry`;
+    const response = await callDefaults(request(path), context(call.id));
+    expect((await response.json()).defaults.assignedToId).toBeNull();
+    expect((await convertCall(request(path, { ...profile, assignedToId: userIds[0] }), context(call.id))).status).toBe(400);
+    const converted = await convertCall(request(path, profile), context(call.id));
+    expect(converted.status).toBe(201);
+    expect(userIds.slice(1, 3)).toContain((await converted.json()).contact.assignedToId);
   });
 
   it('does not identify a missed reservation as the staff member who attended', async () => {

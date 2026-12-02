@@ -4,6 +4,8 @@ import { db } from '@/lib/db';
 import { authenticateRequest } from '@/lib/api-auth';
 import { leadScope, managesLeads } from '@/lib/lead-access';
 import { lockAgency, pickAssignee } from '@/lib/lead-intake/service';
+import { assertAssignable, EnquiryError, enquiryErrorResponse } from '@/lib/enquiry-server';
+import { ASSIGNABLE_ROLES } from '@/lib/enquiry-fields';
 
 export const runtime = 'nodejs';
 const schema = z.object({
@@ -27,7 +29,15 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       if (!existing) throw new Error('not_found');
       let assignedToId = input.assignedToId;
       if (input.autoAssign) assignedToId = await pickAssignee(tx, auth!.organizationId);
-      if (assignedToId && !await tx.membership.findFirst({ where: { organizationId: auth!.organizationId, userId: assignedToId, role: { in: ['owner', 'admin', 'operator', 'sales'] }, user: { status: 'active' } } })) throw new Error('invalid_assignee');
+      if (assignedToId && !input.autoAssign) await assertAssignable(tx, auth!.organizationId, assignedToId);
+      // A follow-up inherits the lead's assignee, including on older leads.
+      if (input.nextFollowUpAt && assignedToId === undefined && existing.assignedToId) {
+        const staff = await tx.membership.findFirst({
+          where: { organizationId: auth!.organizationId, userId: existing.assignedToId, role: { in: [...ASSIGNABLE_ROLES] }, user: { status: 'active' } },
+          select: { id: true },
+        });
+        if (!staff) throw new EnquiryError('Assign this lead to an active Sales or Operator staff member before scheduling a follow-up.', 400, 'invalid_assignee');
+      }
       const currentMeta = (existing.metadata && typeof existing.metadata === 'object' ? existing.metadata : {}) as Record<string, any>;
       const newMeta = input.followUpNote !== undefined
         ? { ...currentMeta, followUpNote: input.followUpNote || null, followUpScheduledAt: new Date().toISOString(), followUpAssignedBy: auth!.userId }
@@ -45,7 +55,8 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     });
     return NextResponse.json({ lead });
   } catch (e) {
-    if (e instanceof Error && ['not_found', 'invalid_assignee'].includes(e.message)) return NextResponse.json({ error: e.message }, { status: e.message === 'not_found' ? 404 : 400 });
+    if (e instanceof EnquiryError) return enquiryErrorResponse(e);
+    if (e instanceof Error && e.message === 'not_found') return NextResponse.json({ error: e.message }, { status: 404 });
     throw e;
   }
 }

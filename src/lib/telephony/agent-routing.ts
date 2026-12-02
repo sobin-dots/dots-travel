@@ -2,6 +2,7 @@ import { db } from '@/lib/db';
 import { Prisma, type Call, type Membership } from '@prisma/client';
 import { decryptData } from '@/lib/crypto';
 import { lockAgency } from '@/lib/lead-intake/service';
+import { ASSIGNABLE_ROLES } from '@/lib/enquiry-fields';
 import { phoneUnavailableReason } from './phone-readiness';
 
 export interface AgentEndpoint { username: string; password: string; sipUri: string; authId: string; endpointId: string; }
@@ -31,7 +32,7 @@ export function dialAttemptUrl(url: string, attempt: number) {
 function availableAgentWhere(organizationId: string): Prisma.MembershipWhereInput {
   return { organizationId, receivesLeads: true, voiceBusy: false,
     voiceEndpoint: { not: Prisma.DbNull }, voicePresenceAt: { gte: new Date(Date.now() - 60_000) },
-    user: { status: 'active' }, role: { in: ['owner', 'admin', 'operator', 'sales'] } };
+    user: { status: 'active' }, role: { in: [...ASSIGNABLE_ROLES] } };
 }
 
 async function responsibleSalesperson(tx: Prisma.TransactionClient, organizationId: string, phone: string) {

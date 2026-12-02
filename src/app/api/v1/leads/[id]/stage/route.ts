@@ -2,10 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { db } from '@/lib/db';
 import { authenticateRequest, logAuditEvent } from '@/lib/api-auth';
+import { PIPELINE_STAGE_IDS } from '@/lib/pipeline-stages';
 
 export const runtime = 'nodejs';
-
-const VALID_STAGES = ['new_inquiry', 'quote_prep', 'quote_sent', 'negotiation', 'confirmed', 'lost'];
 
 // P2-17: Update Lead Stage & Qualification Score
 export async function PATCH(
@@ -21,9 +20,9 @@ export async function PATCH(
     const body = await req.json();
     const { stage, qualificationScore, intentNotes } = body;
 
-    if (!stage || !VALID_STAGES.includes(stage)) {
+    if (!stage || !PIPELINE_STAGE_IDS.some((id) => id === stage)) {
       return NextResponse.json(
-        { api_id: 'val_err', error: `Invalid stage. Must be one of: ${VALID_STAGES.join(', ')}` },
+        { api_id: 'val_err', error: `Invalid stage. Must be one of: ${PIPELINE_STAGE_IDS.join(', ')}` },
         { status: 400 }
       );
     }

@@ -14,6 +14,7 @@ import { GET as settings, POST as connect, PATCH as changeSettings } from '@/app
 import { PATCH as qualify } from '@/app/api/v1/leads/[id]/qualification/route';
 import { POST as worker } from '@/app/api/v1/lead-intake/process/route';
 import { POST as createStaff } from '@/app/api/v1/users/route';
+import { POST as submitHostedForm } from '@/app/api/v1/public/enquiry/[connectionId]/route';
 import { POST as publicEnquiry } from '@/app/api/v1/public/enquiry/[connectionId]/route';
 
 const suite = process.env.LEAD_INTAKE_DATABASE_TESTS === '1' ? describe : describe.skip;
@@ -50,6 +51,37 @@ suite('Lead intake with an isolated PostgreSQL schema', () => {
     expect(created.filter(l => l.assignedToId === salesIds[0])).toHaveLength(4);
     expect(created.filter(l => l.assignedToId === salesIds[1])).toHaveLength(4);
     expect(await db.contact.count({ where: { organizationId } })).toBe(8);
+  });
+  it('limits intake, lead assignments and follow-up tasks to Sales and Operators', async () => {
+    const admin = await db.user.create({ data: { name: 'Admin', email: `${randomUUID()}@example.test`, passwordHash: 'unused' } });
+    userIds.push(admin.id);
+    const adminMember = await db.membership.create({ data: { organizationId, userId: admin.id, role: 'admin', receivesLeads: true } });
+    const owner = await db.membership.update({ where: { organizationId_userId: { organizationId, userId: ownerId } }, data: { receivesLeads: true } });
+    await db.membership.updateMany({ where: { organizationId, role: 'sales' }, data: { receivesLeads: false } });
+    await db.membership.update({
+      where: { organizationId_userId: { organizationId, userId: salesIds[0] } },
+      data: { role: 'operator', receivesLeads: true, voiceBusy: true },
+    });
+    await db.contact.create({ data: { organizationId, name: 'Returning customer', phone: input().phone, assignedToId: ownerId } });
+
+    const response = await settings(req('lead-intake', undefined, ownerToken));
+    expect(response.status).toBe(200);
+    expect((await response.json()).members.map((m: { userId: string }) => m.userId).sort()).toEqual([...salesIds].sort());
+
+    const lead = await create();
+    expect(lead.assignedToId).toBe(salesIds[0]);
+    const context = { params: Promise.resolve({ id: lead.id }) };
+    for (const excluded of [adminMember, owner]) {
+      expect((await changeSettings(req('lead-intake', { action: 'member', membershipId: excluded.id, receivesLeads: true }, ownerToken, 'PATCH'))).status).toBe(404);
+      expect((await qualify(req(`leads/${lead.id}/qualification`, { assignedToId: excluded.userId }, ownerToken, 'PATCH'), context)).status).toBe(400);
+    }
+
+    await db.lead.update({ where: { id: lead.id }, data: { assignedToId: admin.id } });
+    const nextFollowUpAt = new Date(Date.now() + 60_000).toISOString();
+    expect((await qualify(req(`leads/${lead.id}/qualification`, { nextFollowUpAt }, ownerToken, 'PATCH'), context)).status).toBe(400);
+    expect(await db.lead.findUnique({ where: { id: lead.id } })).toMatchObject({ assignedToId: admin.id, nextFollowUpAt: null });
+    expect((await qualify(req(`leads/${lead.id}/qualification`, { autoAssign: true, nextFollowUpAt }, ownerToken, 'PATCH'), context)).status).toBe(200);
+    expect(await db.lead.findUnique({ where: { id: lead.id } })).toMatchObject({ assignedToId: salesIds[0], nextFollowUpAt: new Date(nextFollowUpAt) });
   });
   it('keeps one contact and one responsible owner across multiple enquiries from the same customer', async () => {
     const created = await Promise.all(Array.from({ length: 8 }, () => create()));

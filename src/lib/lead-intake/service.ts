@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { db } from '@/lib/db';
 import { decryptData } from '@/lib/crypto';
+import { ASSIGNABLE_ROLES } from '@/lib/enquiry-fields';
 import { DuplicateTripEnquiryError, findCustomerContacts, findDuplicateTripEnquiry } from '@/lib/enquiry-duplicates';
 import { enquirySchema, normalizeGoogle, normalizeMeta, type Enquiry } from './normalize';
 
@@ -16,7 +17,7 @@ export async function lockAgency(tx: Prisma.TransactionClient, organizationId: s
 
 export async function pickAssignee(tx: Prisma.TransactionClient, organizationId: string) {
   const member = await tx.membership.findFirst({
-    where: { organizationId, receivesLeads: true, role: { in: ['owner', 'admin', 'operator', 'sales'] }, user: { status: 'active' } },
+    where: { organizationId, receivesLeads: true, role: { in: [...ASSIGNABLE_ROLES] }, user: { status: 'active' } },
     orderBy: [{ lastLeadAssignedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
   });
   if (!member) return null;
@@ -26,7 +27,39 @@ export async function pickAssignee(tx: Prisma.TransactionClient, organizationId:
   return member.userId;
 }
 
-export async function createEnquiry(tx: Prisma.TransactionClient, organizationId: string, source: string, input: Enquiry, receivedAt = new Date()) {
+const RESUBMISSION_WINDOW_MS = 24 * 60 * 60 * 1000;
+const IDENTITY_ANSWERS = new Set(['name', 'full_name', 'first_name', 'last_name', 'phone', 'phone_number', 'email']);
+
+function comparableText(value: unknown) {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+}
+
+function jsonObject(value: Prisma.JsonValue | undefined): Prisma.JsonObject {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+function submissionMatchKey(input: Record<string, unknown>) {
+  const phone = comparableText(input.phone);
+  const email = comparableText(input.email);
+  const answers = Object.entries(jsonObject(input.answers as Prisma.JsonValue | undefined))
+    .map(([key, value]) => [comparableText(key).replace(/ /g, '_'), comparableText(value)])
+    .filter(([key, value]) => value && !IDENTITY_ANSWERS.has(key))
+    .sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify([
+    phone, email, phone && email ? '' : comparableText(input.name),
+    comparableText(input.destination), comparableText(input.preferredTravelMonth), comparableText(input.tourType),
+    input.numberOfAdults ?? null, input.numberOfChildren ?? 0,
+    comparableText(input.specialRequirements), comparableText(input.city), comparableText(input.notes), answers,
+  ]);
+}
+
+export async function createEnquiry(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  source: string,
+  input: Enquiry,
+  { receivedAt = new Date(), connectionId }: { receivedAt?: Date; connectionId?: string } = {},
+) {
   // The organization lock serializes matching and assignment across all app instances.
   await lockAgency(tx, organizationId);
   const matchingContacts = await findCustomerContacts(tx, organizationId, { phone: input.phone, email: input.email });
@@ -41,10 +74,9 @@ export async function createEnquiry(tx: Prisma.TransactionClient, organizationId
   const repeat = contact ? await tx.lead.count({ where: { organizationId, contactId: contact.id } }) > 0 : false;
   const { destination, numberOfAdults, preferredTravelMonth, tourType, numberOfChildren, specialRequirements, city } = input;
   // A returning customer stays with the team member who already owns the enquiry, even if a
-  // different salesperson is next in rotation. Only an owner who can no longer be assigned
-  // (inactive, removed or now a viewer) is replaced.
+  // different salesperson is next in rotation. Inactive or ineligible assignees are skipped.
   let ownerId = contact?.assignedToId ?? null;
-  if (ownerId && !await tx.membership.findFirst({ where: { organizationId, userId: ownerId, role: { in: ['owner', 'admin', 'operator', 'sales'] }, user: { status: 'active' } }, select: { id: true } })) ownerId = null;
+  if (ownerId && !await tx.membership.findFirst({ where: { organizationId, userId: ownerId, role: { in: [...ASSIGNABLE_ROLES] }, user: { status: 'active' } }, select: { id: true } })) ownerId = null;
   const assignedToId = ownerId || await pickAssignee(tx, organizationId);
   if (!contact && !ambiguous) {
     contact = await tx.contact.create({ data: { organizationId, name: input.name, phone: input.phone, email: input.email,
@@ -68,7 +100,7 @@ export async function createEnquiry(tx: Prisma.TransactionClient, organizationId
     assignedToId, assignedAt: assignedToId ? new Date() : null,
     firstContactDueAt: new Date(receivedAt.getTime() + organization.firstContactMinutes * 60_000),
     duplicateContactFlag: ambiguous || repeat,
-    metadata: { customerName: name, customerPhone: phone || null, enquiryNotes: notes || null, formAnswers: answers || {}, contactMatchNeedsReview: ambiguous,
+    metadata: { customerName: name, customerPhone: phone || null, submittedEmail: email || null, enquiryNotes: notes || null, formAnswers: answers || {}, contactMatchNeedsReview: ambiguous,
       contactTravelPreferences: { destination: destination ?? null, numberOfAdults: numberOfAdults ?? null, preferredTravelMonth: preferredTravelMonth ?? null, tourType: tourType ?? null, numberOfChildren: numberOfChildren ?? null, specialRequirements: specialRequirements ?? null, city: city ?? null } },
   } });
 }
@@ -112,7 +144,9 @@ export async function processSubmission(id: string) {
       // A recovered worker must never commit after its lease has been replaced.
       const owned = await tx.leadSubmission.updateMany({ where: { id, status: 'processing', claimToken }, data: { status: 'processed', error: null } });
       if (!owned.count) return;
-      const lead = await createEnquiry(tx, submission.organizationId, submission.connection.provider, enquiry, submission.createdAt);
+      const lead = await createEnquiry(tx, submission.organizationId, submission.connection.provider, enquiry, {
+        connectionId: submission.connectionId, receivedAt: submission.createdAt,
+      });
       await tx.leadSubmission.update({ where: { id }, data: { leadId: lead.id } });
       await tx.auditLog.create({ data: { organizationId: submission.organizationId, actorType: 'webhook', action: 'lead.import', targetType: 'Lead', targetId: lead.id, metadata: { submissionId: id, assignedToId: lead.assignedToId } } });
     }, { timeout: 15_000 });
