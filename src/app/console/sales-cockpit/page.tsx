@@ -293,11 +293,10 @@ export default function SalesDashboardPage() {
     return (
       <div
         key={lead.id}
-        className={`p-4 rounded-xl border transition ${
-          isOverdue
-            ? 'border-amber-800/80 bg-amber-950/20 shadow-sm'
-            : 'border-zinc-800 bg-zinc-900/40 hover:border-zinc-700'
-        }`}
+        className={`p-4 rounded-xl border transition ${isOverdue
+          ? 'border-amber-800/80 bg-amber-950/20 shadow-sm'
+          : 'border-zinc-800 bg-zinc-900/40 hover:border-zinc-700'
+          }`}
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           {/* Left: Lead details (flex-1 min-w-0 breaks text cleanly) */}
@@ -417,10 +416,14 @@ export default function SalesDashboardPage() {
               <label className="text-[11px] text-zinc-400 block mb-1">New Date & Time</label>
               <input
                 type="datetime-local"
+                min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000 + 60000).toISOString().slice(0, 16)}
                 value={newFollowUpDate}
                 onChange={(e) => setNewFollowUpDate(e.target.value)}
                 className="w-full bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-xs text-white"
               />
+              {newFollowUpDate && new Date(newFollowUpDate).getTime() <= Date.now() && (
+                <p className="text-[11px] text-rose-400 mt-1">Please select a future date and time.</p>
+              )}
             </div>
             <div className="sm:col-span-2">
               <label className="text-[11px] text-zinc-400 block mb-1">Follow-up Note (Client request details)</label>
@@ -434,7 +437,7 @@ export default function SalesDashboardPage() {
                 />
                 <button
                   type="button"
-                  disabled={savingTask || !newFollowUpDate}
+                  disabled={savingTask || !newFollowUpDate || new Date(newFollowUpDate).getTime() <= Date.now()}
                   onClick={() => handleUpdateFollowUp(lead.id)}
                   className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold whitespace-nowrap"
                 >
@@ -628,11 +631,10 @@ export default function SalesDashboardPage() {
           <button
             type="button"
             onClick={() => setActiveTab('today')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${
-              activeTab === 'today'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
-            }`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${activeTab === 'today'
+              ? 'bg-indigo-600 text-white shadow-md'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
+              }`}
           >
             <Clock className="w-3.5 h-3.5" />
             Today's Commitments ({tasks.today.length})
@@ -641,11 +643,10 @@ export default function SalesDashboardPage() {
           <button
             type="button"
             onClick={() => setActiveTab('upcoming')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${
-              activeTab === 'upcoming'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
-            }`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${activeTab === 'upcoming'
+              ? 'bg-indigo-600 text-white shadow-md'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
+              }`}
           >
             <CalendarDays className="w-3.5 h-3.5" />
             Upcoming Future Calls ({tasks.upcoming.length})
@@ -654,11 +655,10 @@ export default function SalesDashboardPage() {
           <button
             type="button"
             onClick={() => setActiveTab('missed')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${
-              activeTab === 'missed'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
-            }`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${activeTab === 'missed'
+              ? 'bg-indigo-600 text-white shadow-md'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
+              }`}
           >
             <PhoneIncoming className="w-3.5 h-3.5 text-red-400" />
             Missed / Unanswered Inbound ({missedCalls.length})
@@ -667,11 +667,10 @@ export default function SalesDashboardPage() {
           <button
             type="button"
             onClick={() => setActiveTab('completed')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${
-              activeTab === 'completed'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
-            }`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${activeTab === 'completed'
+              ? 'bg-indigo-600 text-white shadow-md'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
+              }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
             Completed / History ({tasks.completed.length})
@@ -697,22 +696,20 @@ export default function SalesDashboardPage() {
                       <button
                         type="button"
                         onClick={() => setTodaySubFilter('all')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                          todaySubFilter === 'all'
-                            ? 'bg-zinc-800 text-white shadow-sm'
-                            : 'text-zinc-400 hover:text-zinc-200'
-                        }`}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${todaySubFilter === 'all'
+                          ? 'bg-zinc-800 text-white shadow-sm'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
                       >
                         All Commitments ({tasks.today.length})
                       </button>
                       <button
                         type="button"
                         onClick={() => setTodaySubFilter('overdue')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
-                          todaySubFilter === 'overdue'
-                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50 shadow-sm'
-                            : 'text-zinc-400 hover:text-amber-300 hover:bg-amber-950/20'
-                        }`}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${todaySubFilter === 'overdue'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50 shadow-sm'
+                          : 'text-zinc-400 hover:text-amber-300 hover:bg-amber-950/20'
+                          }`}
                       >
                         <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
                         Overdue ({overdueTasks.length})
@@ -720,11 +717,10 @@ export default function SalesDashboardPage() {
                       <button
                         type="button"
                         onClick={() => setTodaySubFilter('ontrack')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
-                          todaySubFilter === 'ontrack'
-                            ? 'bg-indigo-950/80 text-indigo-300 border border-indigo-800/60 shadow-sm'
-                            : 'text-zinc-400 hover:text-indigo-300 hover:bg-indigo-950/20'
-                        }`}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${todaySubFilter === 'ontrack'
+                          ? 'bg-indigo-950/80 text-indigo-300 border border-indigo-800/60 shadow-sm'
+                          : 'text-zinc-400 hover:text-indigo-300 hover:bg-indigo-950/20'
+                          }`}
                       >
                         <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
                         New Inquiries & Today&apos;s Schedule ({ontrackTasks.length})
@@ -735,8 +731,8 @@ export default function SalesDashboardPage() {
                       {todaySubFilter === 'overdue'
                         ? 'Prioritize calling overdue clients first'
                         : todaySubFilter === 'ontrack'
-                        ? 'Scheduled within SLA deadline'
-                        : 'Divided by priority'}
+                          ? 'Scheduled within SLA deadline'
+                          : 'Divided by priority'}
                     </span>
                   </div>
 
@@ -777,7 +773,7 @@ export default function SalesDashboardPage() {
                           <div className="flex items-center justify-between px-1 pb-1 border-b border-amber-900/50">
                             <span className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
                               <AlertTriangle className="w-4 h-4 text-amber-400" />
-                              🚨 Urgent Attention Required — Overdue ({overdueTasks.length})
+                              Urgent Attention Required — Overdue ({overdueTasks.length})
                             </span>
                             <span className="text-[11px] text-amber-400/80 font-mono font-medium">Exceeded First-Contact SLA</span>
                           </div>
@@ -791,7 +787,7 @@ export default function SalesDashboardPage() {
                           <div className="flex items-center justify-between px-1 pb-1 border-b border-indigo-900/50">
                             <span className="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
                               <Sparkles className="w-4 h-4 text-indigo-400" />
-                              ✨ New Inquiries & Today&apos;s Schedule ({ontrackTasks.length})
+                              New Inquiries & Today&apos;s Schedule ({ontrackTasks.length})
                             </span>
                             <span className="text-[11px] text-indigo-400/80 font-mono font-medium">Within SLA Schedule</span>
                           </div>

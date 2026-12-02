@@ -64,7 +64,7 @@ export function ConsoleSidebar() {
       ? [{ href: '/console/assigned-to-me', label: 'Assigned to me', icon: UserCheck, count: contactsList.filter((c) => c.assignedToId === currentUser?.id).length }]
       : []),
     { href: '/console/notifications', label: 'Notifications', icon: Bell },
-    ...(!isSalesStaff ? [{ href: '/console/users', label: 'Staff Team', icon: Users, count: staffList.length }] : []),
+    ...(currentOrg?.role === 'owner' || currentOrg?.role === 'admin' ? [{ href: '/console/users', label: 'Staff Team', icon: Users, count: staffList.length }] : []),
     { href: '/console/recordings', label: 'Recordings', icon: Mic, count: recordings.length },
     ...(!isSalesStaff
       ? [

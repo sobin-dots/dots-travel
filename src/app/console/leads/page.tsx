@@ -161,7 +161,7 @@ export default function LeadsPage() {
         <div>
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2">
             <Compass className="w-5 h-5 text-indigo-400 shrink-0" />
-            Lead Management & Pipeline Tracking (P2-17)
+            Lead Management & Pipeline Tracking
           </h2>
           <p className="text-xs sm:text-sm text-zinc-400 mt-1">
             End-to-end concierge pipeline tracking from speech transcription intake to confirmed luxury bookings.

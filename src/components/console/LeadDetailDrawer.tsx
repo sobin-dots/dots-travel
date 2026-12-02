@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { leadItineraryIssue } from '@/lib/itinerary-content';
 import {
   Compass,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Download,
   BookUser,
   Mail,
@@ -40,6 +42,61 @@ import { EditableItinerary, type ItineraryEditorState } from './EditableItinerar
 import { readItineraryResponse } from '@/lib/itinerary-response';
 import { ItineraryComparison } from './ItineraryComparison';
 import { isComparisonRequest } from '@/lib/itinerary-comparison';
+
+function TabNavWithArrows({ children }: { children: React.ReactNode }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollState = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollState();
+    window.addEventListener('resize', updateScrollState);
+    return () => window.removeEventListener('resize', updateScrollState);
+  }, [updateScrollState]);
+
+  const scrollTabs = (dir: 'left' | 'right') => {
+    scrollRef.current?.scrollBy({ left: dir === 'left' ? -240 : 240, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="relative bg-zinc-950 border-b border-zinc-800 flex items-center shrink-0">
+      {canScrollLeft && (
+        <button
+          type="button"
+          onClick={() => scrollTabs('left')}
+          aria-label="Scroll tabs left"
+          className="absolute left-1 z-10 p-1.5 rounded-lg bg-zinc-900/95 border border-zinc-700/80 text-zinc-300 hover:text-white hover:bg-zinc-800 shadow-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+      )}
+      <div
+        ref={scrollRef}
+        onScroll={updateScrollState}
+        className="px-4 sm:px-6 flex items-center gap-1 overflow-x-auto py-2 w-full [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {children}
+      </div>
+      {canScrollRight && (
+        <button
+          type="button"
+          onClick={() => scrollTabs('right')}
+          aria-label="Scroll tabs right"
+          className="absolute right-1 z-10 p-1.5 rounded-lg bg-zinc-900/95 border border-zinc-700/80 text-zinc-300 hover:text-white hover:bg-zinc-800 shadow-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function LeadDetailDrawer() {
   const {
@@ -1040,7 +1097,7 @@ export function LeadDetailDrawer() {
     });
   };
 
-  // Handler: Post-Trip CSAT (P2-22)
+  // Handler: Post-Trip CSAT
   const handleSendCsat = async () => {
     await runDrawerExclusive(`csat:${selectedLead.id}`, async () => {
       setSendingCsat(true);
@@ -1166,7 +1223,7 @@ export function LeadDetailDrawer() {
         {manualSaveMessage && <p role="status" className="px-4 sm:px-6 py-2 text-xs text-emerald-300 bg-emerald-950/30">{manualSaveMessage}</p>}
 
         {/* Tab Navigation */}
-        <div className="px-4 sm:px-6 bg-zinc-950 border-b border-zinc-800 flex items-center gap-1 overflow-x-auto shrink-0 py-2">
+        <TabNavWithArrows>
           <button type="button" onClick={openComparison} className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${activeTab === 'comparison' ? 'bg-indigo-600 text-white' : 'text-zinc-400 hover:text-white'}`}><Layers className="inline w-3.5 h-3.5 mr-1" />Compare itineraries</button>
           <button
             type="button"
@@ -1202,7 +1259,7 @@ export function LeadDetailDrawer() {
             }`}
           >
             <Building2 className="w-3.5 h-3.5" />
-            <span>Supplier Quotes & Matrix (P2-01, P2-02)</span>
+            <span>Supplier Quotes & Matrix</span>
           </button>
           <button
             type="button"
@@ -1214,7 +1271,7 @@ export function LeadDetailDrawer() {
             }`}
           >
             <DollarSign className="w-3.5 h-3.5" />
-            <span>Pricing & Margins (P2-03, P2-04, P2-09)</span>
+            <span>Pricing & Margins</span>
           </button>
           <button
             type="button"
@@ -1226,7 +1283,7 @@ export function LeadDetailDrawer() {
             }`}
           >
             <Plane className="w-3.5 h-3.5" />
-            <span>Flights & Operations (P2-05)</span>
+            <span>Flights & Operations</span>
           </button>
           <button
             type="button"
@@ -1238,7 +1295,7 @@ export function LeadDetailDrawer() {
             }`}
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Dispatch & Drips (P2-10 - P2-15)</span>
+            <span>Dispatch & Drips</span>
           </button>
           <button
             type="button"
@@ -1250,9 +1307,9 @@ export function LeadDetailDrawer() {
             }`}
           >
             <HeartHandshake className="w-3.5 h-3.5" />
-            <span>Lifecycle & Fulfillment (P2-18 - P2-23)</span>
+            <span>Lifecycle & Fulfillment</span>
           </button>
-        </div>
+        </TabNavWithArrows>
 
         {/* Tab Contents */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
@@ -1577,7 +1634,7 @@ export function LeadDetailDrawer() {
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
                       <Edit3 className="w-3.5 h-3.5 text-indigo-400" />
-                      Revise Itinerary with AI (P2-08)
+                      Revise Itinerary with AI
                     </span>
                     <span className="text-[10px] text-indigo-300 font-medium">Hotel Swaps & Route Changes</span>
                   </div>
@@ -1829,7 +1886,7 @@ export function LeadDetailDrawer() {
                 <div>
                   <h4 className="text-sm font-bold text-white flex items-center gap-2">
                     <Building2 className="w-4 h-4 text-amber-400" />
-                    Supplier Quotation Management & Comparison Matrix (P2-01, P2-02)
+                    Supplier Quotation Management & Comparison Matrix
                   </h4>
                   <p className="text-xs text-zinc-400 mt-0.5">
                     Capture inbound DMC quotes with line items, compare options side-by-side, and chase slow RFPs.
@@ -1848,7 +1905,7 @@ export function LeadDetailDrawer() {
                     ) : (
                       <Clock className="w-3.5 h-3.5" />
                     )}
-                    <span>{chasingRfp ? 'Chasing RFPs...' : 'Chase Outstanding RFPs (P2-16)'}</span>
+                    <span>{chasingRfp ? 'Chasing RFPs...' : 'Chase Outstanding RFPs'}</span>
                   </button>
                   <button
                     type="button"
@@ -2028,7 +2085,7 @@ export function LeadDetailDrawer() {
                 <div>
                   <h4 className="text-sm font-bold text-white flex items-center gap-2">
                     <DollarSign className="w-4 h-4 text-emerald-400" />
-                    Staff Manual Margin Entry & Real-Time Selling Price Engine (P2-03, P2-04)
+                    Staff Manual Margin Entry & Real-Time Selling Price Engine
                   </h4>
                   <p className="text-xs text-zinc-400 mt-0.5">
                     Dynamic calculation combining supplier net cost, manual margins, tax rates, and floor guardrail thresholds.
@@ -2157,7 +2214,7 @@ export function LeadDetailDrawer() {
                 <div className="lg:col-span-6 bg-zinc-950 p-4 rounded-xl border border-zinc-800 flex flex-col justify-between">
                   <div className="space-y-3">
                     <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2">
-                      <span className="text-xs font-bold text-white">Live Selling Price Breakdown (P2-04)</span>
+                      <span className="text-xs font-bold text-white">Live Selling Price Breakdown</span>
                       {isFloorApproved ? (
                         <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
                           <Check className="w-2.5 h-2.5" /> Guardrail Passed ({effectiveMarginPercent.toFixed(1)}%)
@@ -2205,7 +2262,7 @@ export function LeadDetailDrawer() {
               <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800 space-y-3">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-indigo-400" />
-                  Quotation Version History & Audit Log (P2-09)
+                  Quotation Version History & Audit Log
                 </span>
                 {customerQuotes.length === 0 ? (
                   <div className="py-4 text-center text-xs text-zinc-500">No quotation versions created yet.</div>
@@ -2249,7 +2306,7 @@ export function LeadDetailDrawer() {
                 <div>
                   <h4 className="text-sm font-bold text-white flex items-center gap-2">
                     <Plane className="w-4 h-4 text-sky-400" />
-                    Flight Operations & GDS Schedules (P2-05)
+                    Flight Operations & GDS Schedules
                   </h4>
                   <p className="text-xs text-zinc-400 mt-0.5">
                     Live flight aggregator search with 1-click attachment or manual PNR / ticket cost entry.
@@ -2304,7 +2361,7 @@ export function LeadDetailDrawer() {
                         <div className="text-sm font-bold text-white flex items-center gap-2">
                           <span>Manual PNR Flight Entry & GDS Ingestion</span>
                           <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-semibold">
-                            P2-05 Operations
+                            Flight Operations
                           </span>
                         </div>
                         <p className="text-[11px] text-zinc-400 mt-0.5">
@@ -2625,7 +2682,7 @@ export function LeadDetailDrawer() {
               <div>
                 <h4 className="text-sm font-bold text-white flex items-center gap-2">
                   <Send className="w-4 h-4 text-violet-400" />
-                  Email Quotation Dispatch & Automated Drip Cadences (P2-11 - P2-15)
+                  Email Quotation Dispatch & Automated Drip Cadences
                 </h4>
                 <p className="text-xs text-zinc-400 mt-0.5">
                   1-click delivery via Email with PDF attachment + automated follow-up drips (Day 1, 3, 5).
@@ -2654,7 +2711,7 @@ export function LeadDetailDrawer() {
                       className="rounded text-indigo-600"
                     />
                     <div>
-                      <div className="text-xs font-semibold text-white">Two-Way Email (P2-11)</div>
+                      <div className="text-xs font-semibold text-white">Two-Way Email</div>
                       <div className="text-[10px] text-zinc-400">Proposal PDF attachment</div>
                     </div>
                   </label>
@@ -2667,7 +2724,7 @@ export function LeadDetailDrawer() {
                       className="rounded text-indigo-600"
                     />
                     <div>
-                      <div className="text-xs font-semibold text-white">Automated Drips (P2-13)</div>
+                      <div className="text-xs font-semibold text-white">Automated Drips</div>
                       <div className="text-[10px] text-zinc-400">Scheduled Day 1, 3, 5 cadences</div>
                     </div>
                   </label>
@@ -2697,7 +2754,7 @@ export function LeadDetailDrawer() {
               <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800 space-y-3">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-indigo-400" />
-                  Scheduled & Dispatched Follow-Up Automations (P2-14, P2-15)
+                  Scheduled & Dispatched Follow-Up Automations
                 </span>
                 {automationLogs.length === 0 ? (
                   <div className="py-4 text-center text-xs text-zinc-500">
@@ -2737,7 +2794,7 @@ export function LeadDetailDrawer() {
               <div>
                 <h4 className="text-sm font-bold text-white flex items-center gap-2">
                   <HeartHandshake className="w-4 h-4 text-emerald-400" />
-                  Booking Handover, Payments, Visa & Retention (P2-18 - P2-23)
+                  Booking Handover, Payments, Visa & Retention
                 </h4>
                 <p className="text-xs text-zinc-400 mt-0.5">
                   Convert accepted quotes to confirmed bookings, track payment milestones, verify visa documents, and trigger pre/post-trip cadences.
@@ -2754,7 +2811,7 @@ export function LeadDetailDrawer() {
               {/* 1. Booking Confirmation & Handover (P2-18) */}
               <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800 flex items-center justify-between">
                 <div>
-                  <div className="text-xs font-bold text-white">Booking Confirmation & Operational Handover (P2-18)</div>
+                  <div className="text-xs font-bold text-white">Booking Confirmation & Operational Handover</div>
                   <div className="text-[11px] text-zinc-400">
                     Status: {selectedLead.bookingReference ? `Confirmed (${selectedLead.bookingReference})` : 'Pending Acceptance'}
                   </div>
@@ -2780,7 +2837,7 @@ export function LeadDetailDrawer() {
               <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800 space-y-3">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
                   <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
-                  Payment Milestones & Automated Reminder Links (P2-19)
+                  Payment Milestones & Automated Reminder Links
                 </span>
                 {paymentMilestones.length === 0 ? (
                   <div className="py-4 text-center text-xs text-zinc-500">
@@ -2827,7 +2884,7 @@ export function LeadDetailDrawer() {
               <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800 space-y-3">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
-                  Visa Document Checklist & Verification (P2-20)
+                  Visa Document Checklist & Verification
                 </span>
 
                 <form onSubmit={handleAddVisaDocument} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -2892,7 +2949,7 @@ export function LeadDetailDrawer() {
               {/* 4. Pre/Post-Trip Cadences & Loyalty (P2-21, P2-22, P2-23) */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="bg-zinc-950 p-3.5 rounded-xl border border-zinc-800 space-y-2">
-                  <div className="text-xs font-bold text-white">Pre-Departure (P2-21)</div>
+                  <div className="text-xs font-bold text-white">Pre-Departure</div>
                   <p className="text-[10px] text-zinc-400">Weather, packing guide, 24/7 hotline</p>
                   <div className="flex gap-1.5 pt-1">
                     <button
@@ -2917,7 +2974,7 @@ export function LeadDetailDrawer() {
                 </div>
 
                 <div className="bg-zinc-950 p-3.5 rounded-xl border border-zinc-800 space-y-2">
-                  <div className="text-xs font-bold text-white">Post-Trip CSAT (P2-22)</div>
+                  <div className="text-xs font-bold text-white">Post-Trip CSAT</div>
                   <p className="text-[10px] text-zinc-400">Ratings, reviews, testimonial permissions</p>
                   <button
                     type="button"
@@ -2931,7 +2988,7 @@ export function LeadDetailDrawer() {
                 </div>
 
                 <div className="bg-zinc-950 p-3.5 rounded-xl border border-zinc-800 space-y-2">
-                  <div className="text-xs font-bold text-white">Loyalty & Retention (P2-23)</div>
+                  <div className="text-xs font-bold text-white">Loyalty & Retention</div>
                   <p className="text-[10px] text-zinc-400">$500 anniversary credit & recommendations</p>
                   <button
                     type="button"

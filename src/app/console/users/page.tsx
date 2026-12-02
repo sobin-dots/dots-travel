@@ -8,8 +8,11 @@ export default function UsersPage() {
   const {
     staffList,
     currentUser,
+    currentOrg,
     setShowStaffModal,
   } = useConsole();
+
+  const canManageStaff = currentOrg?.role === 'owner' || currentOrg?.role === 'admin';
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -23,13 +26,15 @@ export default function UsersPage() {
             Admins can provision staff members who can log in with their own accounts to make calls and handle operations.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowStaffModal(true)}
-          className="bg-indigo-600 hover:bg-indigo-500 text-white px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 shadow-md transition self-start sm:self-auto"
-        >
-          <UserPlus className="w-3.5 h-3.5" /> Add Staff Member
-        </button>
+        {canManageStaff && (
+          <button
+            type="button"
+            onClick={() => setShowStaffModal(true)}
+            className="bg-indigo-600 hover:bg-indigo-500 text-white px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 shadow-md transition self-start sm:self-auto"
+          >
+            <UserPlus className="w-3.5 h-3.5" /> Add Staff Member
+          </button>
+        )}
       </div>
 
       <div className="bg-zinc-900/40 border border-zinc-800/80 rounded-xl overflow-hidden">
