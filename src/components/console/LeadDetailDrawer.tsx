@@ -3004,6 +3004,45 @@ export function LeadDetailDrawer() {
             </div>
           )}
         </div>
+
+        {/* Sequential Tab Footer */}
+        {(() => {
+          const orderedTabs = [
+            { id: 'comparison', label: 'Compare itineraries' },
+            { id: 'itinerary', label: 'Itinerary & Revisions' },
+            { id: 'send_itinerary', label: 'Send Itinerary & Request Quote' },
+            { id: 'procurement', label: 'Supplier Quotes & Matrix' },
+            { id: 'pricing', label: 'Pricing & Margins' },
+            { id: 'flights', label: 'Flights & Operations' },
+            { id: 'dispatch', label: 'Dispatch & Drips' },
+            { id: 'lifecycle', label: 'Lifecycle & Fulfillment' },
+          ] as const;
+          const idx = orderedTabs.findIndex((t) => t.id === activeTab);
+          const prevTab = idx > 0 ? orderedTabs[idx - 1] : null;
+          const nextTab = idx >= 0 && idx < orderedTabs.length - 1 ? orderedTabs[idx + 1] : null;
+          return (
+            <div className="px-4 sm:px-6 py-2.5 border-t border-zinc-800 bg-zinc-950/90 flex items-center justify-between shrink-0">
+              <button
+                type="button"
+                disabled={!prevTab}
+                onClick={() => prevTab && setActiveTab(prevTab.id)}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>{prevTab ? `Previous: ${prevTab.label}` : 'Previous'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={!nextTab}
+                onClick={() => nextTab && setActiveTab(nextTab.id)}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40 disabled:pointer-events-none transition"
+              >
+                <span>{nextTab ? `Next: ${nextTab.label}` : 'Next'}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

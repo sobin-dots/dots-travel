@@ -435,7 +435,7 @@ export default function LeadsPage() {
                           <div className="text-[11px] text-zinc-400 font-mono">{customerPhone}</div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border uppercase tracking-wider ${currentStageConfig.badge}`}>
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border uppercase tracking-wider whitespace-nowrap ${currentStageConfig.badge}`}>
                             {currentStageConfig.label}
                           </span>
                         </td>

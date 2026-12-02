@@ -63,7 +63,9 @@ export async function GET(req: NextRequest) {
 
       if (stage !== 'lost') {
         totalPipelineValue += dealValue;
-        possibleIncome += getLeadMarginAmount(lead) ?? 0;
+        if (stage !== 'confirmed' && lead.status !== 'converted') {
+          possibleIncome += getLeadMarginAmount(lead) ?? 0;
+        }
       }
       if (stage === 'confirmed' || lead.status === 'converted') {
         wonValue += dealValue;
