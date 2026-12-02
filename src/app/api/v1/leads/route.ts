@@ -4,6 +4,8 @@ import { db } from '@/lib/db';
 import { authenticateRequest } from '@/lib/api-auth';
 import { leadScope } from '@/lib/lead-access';
 import { createEnquiry } from '@/lib/lead-intake/service';
+import { DuplicateTripEnquiryError } from '@/lib/enquiry-duplicates';
+import { normalizeLeadSource } from '@/lib/enquiry-fields';
 import { enquirySchema } from '@/lib/lead-intake/normalize';
 
 export const runtime = 'nodejs';
@@ -33,9 +35,7 @@ export async function GET(req: NextRequest) {
 
     for (const contact of unlinkedContacts) {
       const sourceTag = contact.tags?.find(t => t.toLowerCase().startsWith('source:'));
-      const sourceName = sourceTag
-        ? sourceTag.slice(7).trim().split(/[_\s-]+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
-        : 'Direct';
+      const sourceName = sourceTag ? normalizeLeadSource(sourceTag.slice(7)).canonical : 'Direct';
       const createdDate = contact.createdAt || new Date();
 
       await db.lead.create({
@@ -118,10 +118,17 @@ export async function POST(req: NextRequest) {
   const parsed = enquirySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message }, { status: 400 });
   const customSource = typeof body?.source === 'string' && body.source.trim() ? body.source.trim() : 'manual';
-  const lead = await db.$transaction(async tx => {
-    const created = await createEnquiry(tx, auth!.organizationId, customSource, parsed.data);
-    await tx.auditLog.create({ data: { organizationId: auth!.organizationId, actorUserId: auth!.userId, action: 'lead.create', targetType: 'Lead', targetId: created.id } });
-    return created;
-  });
-  return NextResponse.json({ lead }, { status: 201 });
+  try {
+    const lead = await db.$transaction(async tx => {
+      const created = await createEnquiry(tx, auth!.organizationId, customSource, parsed.data);
+      await tx.auditLog.create({ data: { organizationId: auth!.organizationId, actorUserId: auth!.userId, action: 'lead.create', targetType: 'Lead', targetId: created.id } });
+      return created;
+    });
+    return NextResponse.json({ lead }, { status: 201 });
+  } catch (error) {
+    if (error instanceof DuplicateTripEnquiryError) {
+      return NextResponse.json({ code: 'duplicate_enquiry', error: error.message }, { status: 409 });
+    }
+    throw error;
+  }
 }

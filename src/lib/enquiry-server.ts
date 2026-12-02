@@ -3,7 +3,8 @@ import { Prisma } from '@prisma/client';
 import type { AuthContext } from '@/lib/api-auth';
 import { managesLeads } from '@/lib/lead-access';
 import { lockAgency, pickAssignee } from '@/lib/lead-intake/service';
-import { ASSIGNABLE_ROLES, dedupeTags, type CreateEnquiryInput } from '@/lib/enquiry-fields';
+import { findCustomerContacts, findDuplicateTripEnquiry } from '@/lib/enquiry-duplicates';
+import { ASSIGNABLE_ROLES, dedupeTags, normalizeLeadSource, normalizeSourceTags, type CreateEnquiryInput } from '@/lib/enquiry-fields';
 
 export class EnquiryError extends Error {
   constructor(message: string, public status: number, public code: string) {
@@ -54,34 +55,45 @@ export async function resolveNewOwner(tx: Prisma.TransactionClient, auth: AuthCo
 
 /** Create an enquiry contact and corresponding CRM lead. Call inside a transaction that already holds the agency lock. */
 export async function createEnquiryContact(tx: Prisma.TransactionClient, organizationId: string, input: CreateEnquiryInput, assignedToId: string | null) {
-  if (input.phone) {
-    const existing = await tx.contact.findUnique({ where: { organizationId_phone: { organizationId, phone: input.phone } } });
-    if (existing) throw new EnquiryError(`An enquiry with phone number ${input.phone} already exists (${existing.name})`, 409, 'conflict');
+  const matchingContacts = await findCustomerContacts(tx, organizationId, { phone: input.phone, email: input.email });
+  const duplicate = await findDuplicateTripEnquiry(tx, organizationId, matchingContacts, input);
+  if (duplicate) {
+    throw new EnquiryError(
+      `An enquiry for ${duplicate.destination} in ${duplicate.preferredTravelMonth} already exists for ${duplicate.customerName}.`,
+      409,
+      'duplicate_enquiry'
+    );
   }
+  if (matchingContacts.length > 1) {
+    throw new EnquiryError('The phone number and email match different customers. Resolve the contact details before adding this enquiry.', 409, 'conflict');
+  }
+
+  const existing = matchingContacts[0] || null;
   const now = new Date();
-  const contact = await tx.contact.create({
-    data: {
-      organizationId,
-      name: input.name,
-      phone: input.phone ?? null,
-      email: input.email ?? null,
-      company: input.company ?? null,
-      notes: input.notes ?? null,
-      destination: input.destination ?? null,
-      preferredTravelMonth: input.preferredTravelMonth ?? null,
-      tourType: input.tourType ?? null,
-      numberOfAdults: input.numberOfAdults ?? null,
-      numberOfChildren: input.numberOfChildren ?? null,
-      specialRequirements: input.specialRequirements ?? null,
-      city: input.city ?? null,
-      enquiryStatus: input.enquiryStatus,
-      enquiryTag: input.enquiryTag && ['hot', 'warm', 'cold'].includes(input.enquiryTag) ? input.enquiryTag : 'warm',
-      tags: dedupeTags(input.tags),
-      assignedToId,
-      assignedAt: assignedToId ? now : null,
-    },
-    include: enquiryInclude,
-  });
+  const effectiveAssignedToId = existing?.assignedToId || assignedToId;
+  const tags = normalizeSourceTags(dedupeTags([...(existing?.tags || []), ...input.tags]));
+  const contactData = {
+    name: input.name,
+    phone: input.phone ?? existing?.phone ?? null,
+    email: input.email ?? existing?.email ?? null,
+    company: input.company ?? existing?.company ?? null,
+    notes: input.notes ?? existing?.notes ?? null,
+    destination: input.destination ?? existing?.destination ?? null,
+    preferredTravelMonth: input.preferredTravelMonth ?? existing?.preferredTravelMonth ?? null,
+    tourType: input.tourType ?? existing?.tourType ?? null,
+    numberOfAdults: input.numberOfAdults ?? existing?.numberOfAdults ?? null,
+    numberOfChildren: input.numberOfChildren ?? existing?.numberOfChildren ?? null,
+    specialRequirements: input.specialRequirements ?? existing?.specialRequirements ?? null,
+    city: input.city ?? existing?.city ?? null,
+    enquiryStatus: input.enquiryStatus,
+    enquiryTag: input.enquiryTag && ['hot', 'warm', 'cold'].includes(input.enquiryTag) ? input.enquiryTag : 'warm',
+    tags,
+    assignedToId: effectiveAssignedToId,
+    assignedAt: effectiveAssignedToId ? existing?.assignedAt || now : null,
+  };
+  const contact = existing
+    ? await tx.contact.update({ where: { id: existing.id }, data: contactData, include: enquiryInclude })
+    : await tx.contact.create({ data: { organizationId, ...contactData }, include: enquiryInclude });
 
   const organization = await tx.organization.findUnique({
     where: { id: organizationId },
@@ -89,26 +101,24 @@ export async function createEnquiryContact(tx: Prisma.TransactionClient, organiz
   });
   const firstContactMinutes = organization?.firstContactMinutes ?? 30;
 
-  const tags = dedupeTags(input.tags);
-  const sourceTag = tags.find(t => t.toLowerCase().startsWith('source:'));
-  const sourceName = sourceTag
-    ? sourceTag.slice(7).trim().split(/[_\s-]+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
-    : 'Direct';
+  const leadTags = normalizeSourceTags(dedupeTags(input.tags));
+  const sourceTag = leadTags.find(t => t.toLowerCase().startsWith('source:'));
+  const sourceName = sourceTag ? normalizeLeadSource(sourceTag.slice(7)).displayLabel : 'Direct';
 
   await tx.lead.create({
     data: {
       organizationId,
       contactId: contact.id,
-      title: `${contact.name} — ${contact.destination || contact.city || contact.tourType || 'Travel enquiry'}`,
-      destination: contact.destination || contact.city || null,
+      title: `${contact.name} — ${input.destination || input.city || input.tourType || 'Travel enquiry'}`,
+      destination: input.destination || input.city || null,
       source: sourceName,
       formName: sourceName,
-      stage: contact.enquiryStatus || 'new_inquiry',
-      temperature: contact.enquiryTag || 'warm',
-      tags,
-      assignedToId,
-      assignedAt: assignedToId ? now : null,
-      customerEmail: contact.email || null,
+      stage: input.enquiryStatus || 'new_inquiry',
+      temperature: input.enquiryTag || 'warm',
+      tags: leadTags,
+      assignedToId: effectiveAssignedToId,
+      assignedAt: effectiveAssignedToId ? now : null,
+      customerEmail: input.email || contact.email || null,
       itinerary: '',
       status: 'draft',
       createdAt: now,
@@ -117,15 +127,16 @@ export async function createEnquiryContact(tx: Prisma.TransactionClient, organiz
       specialRequests: input.specialRequirements || null,
       firstContactDueAt: new Date(now.getTime() + firstContactMinutes * 60_000),
       metadata: {
-        customerName: contact.name,
-        customerPhone: contact.phone || null,
-        enquiryNotes: contact.notes || null,
+        customerName: input.name,
+        customerPhone: input.phone || null,
+        enquiryNotes: input.notes || null,
         contactTravelPreferences: {
-          preferredTravelMonth: contact.preferredTravelMonth ?? null,
-          tourType: contact.tourType ?? null,
-          numberOfChildren: contact.numberOfChildren ?? null,
-          specialRequirements: contact.specialRequirements ?? null,
-          city: contact.city ?? null,
+          destination: input.destination ?? null,
+          preferredTravelMonth: input.preferredTravelMonth ?? null,
+          tourType: input.tourType ?? null,
+          numberOfChildren: input.numberOfChildren ?? null,
+          specialRequirements: input.specialRequirements ?? null,
+          city: input.city ?? null,
         },
       },
     },

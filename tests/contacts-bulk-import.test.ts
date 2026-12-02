@@ -4,6 +4,15 @@ import { signAccessToken } from '../src/lib/auth-tokens';
 import { NextRequest } from 'next/server';
 import { normalizePhoneNumber, parseContactsCSV, parseCSVText, getSampleContactsCSV } from '../src/lib/csv-parser';
 import { POST as bulkImportContacts } from '../src/app/api/v1/contacts/bulk/route';
+import {
+  STANDARD_LEAD_SOURCES,
+  normalizeLeadSource,
+  normalizeSourceTags,
+  normalizeTourType,
+  resolveContactSource,
+  sanitizeCsvText,
+} from '../src/lib/enquiry-fields';
+import { getContactSource } from '../src/components/console/EnquiriesView';
 
 describe('Bulk CSV Contacts Upload & Normalization', () => {
   let orgA: any;
@@ -173,6 +182,7 @@ Good Customer,9876543210,good@test.com`;
       expect(sample).toContain('Name,Phone,Email,Company,Notes');
       const parsed = parseContactsCSV(sample);
       expect(parsed.validRows.length).toBeGreaterThanOrEqual(4);
+      expect(parsed.validRows[0].destination).toBe('Maldives');
       expect(parsed.invalidRows.length).toBe(0);
     });
   });
@@ -344,5 +354,120 @@ Good Customer,9876543210,good@test.com`;
       expect(res.status).toBe(400);
       expect(json.api_id).toBe('limit_exceeded');
     });
+  });
+});
+
+describe('Enquiry source normalization, Twitter support, deduplication & CSV restrictions', () => {
+  it('includes Twitter in STANDARD_LEAD_SOURCES with no duplicates', () => {
+    expect(STANDARD_LEAD_SOURCES).toContain('Twitter');
+    const lower = STANDARD_LEAD_SOURCES.map((s) => s.toLowerCase());
+    expect(new Set(lower).size).toBe(STANDARD_LEAD_SOURCES.length);
+  });
+
+  it.each([
+    ['Twitter', 'Twitter'],
+    ['twitter', 'Twitter'],
+    ['TWITTER', 'Twitter'],
+    ['twiter', 'Twitter'],
+    ['twittr', 'Twitter'],
+    ['X', 'Twitter'],
+    ['x.com', 'Twitter'],
+    ['YOUTUBE', 'YouTube'],
+    ['Youtube', 'YouTube'],
+    ['youtbe', 'YouTube'],
+    ['yotube', 'YouTube'],
+    ['LINKEDIN', 'LinkedIn'],
+    ['Linkedin', 'LinkedIn'],
+    ['linkdin', 'LinkedIn'],
+    ['linkdein', 'LinkedIn'],
+    ['Walk In', 'Walk-in'],
+    ['walk in', 'Walk-in'],
+    ['walkin', 'Walk-in'],
+    ['walk_in', 'Walk-in'],
+    ['instgram', 'Instagram'],
+    ['INSTA', 'Instagram'],
+    ['facebok', 'Facebook'],
+    ['whatsap', 'WhatsApp'],
+    ['watsapp', 'WhatsApp'],
+    ['gogle ads', 'Google Ads'],
+    ['meta_ads', 'Meta Ads'],
+    ['web_form', 'Website Form'],
+    ['hosted_form', 'Website Form'],
+    ['referal', 'Referral'],
+    ['manual', 'Direct'],
+  ])('normalizes "%s" -> "%s" canonically', (raw, expected) => {
+    const res = normalizeLeadSource(raw);
+    expect(res.isStandard).toBe(true);
+    expect(res.canonical).toBe(expected);
+    expect(res.displayLabel).toBe(expected);
+  });
+
+  it('maps unknown custom sources like "demo", "quote sent", and "others" strictly to Other', () => {
+    expect(normalizeLeadSource('demo')).toMatchObject({
+      canonical: 'Other',
+      isStandard: false,
+      displayLabel: 'Other',
+      customLabel: '',
+      tag: 'source:other',
+      wasCorrected: true,
+    });
+    expect(normalizeLeadSource('quote sent')).toMatchObject({
+      canonical: 'Other',
+      isStandard: false,
+      displayLabel: 'Other',
+      customLabel: '',
+      tag: 'source:other',
+      wasCorrected: true,
+    });
+    expect(normalizeLeadSource('others')).toMatchObject({
+      canonical: 'Other',
+      isStandard: false,
+      displayLabel: 'Other',
+      customLabel: '',
+      tag: 'source:other',
+    });
+    expect(normalizeLeadSource('12345')).toMatchObject({
+      canonical: 'Other',
+      isStandard: false,
+      displayLabel: 'Other',
+      customLabel: '',
+      tag: 'source:other',
+    });
+  });
+
+  it('eliminates All sources duplicates for legacy tags and neutralizes CSV formula injection', () => {
+    expect(getContactSource({ tags: ['source:walk in'] })).toBe('Walk-in');
+    expect(getContactSource({ tags: ['source:linkedin'] })).toBe('LinkedIn');
+    expect(getContactSource({ tags: ['source:youtube'] })).toBe('YouTube');
+    expect(getContactSource({ tags: ['source:twiter'] })).toBe('Twitter');
+    expect(getContactSource({ tags: ['source:demo'] })).toBe('Other');
+    expect(getContactSource({ tags: ['source:quote sent'] })).toBe('Other');
+    expect(resolveContactSource({ tags: ['source:demo'] })).toMatchObject({ canonical: 'Other', displayLabel: 'Other', tag: 'source:other' });
+    expect(normalizeSourceTags(['source:walk in', 'source:instgram', 'VIP', 'VIP'])).toEqual(['source:instagram', 'VIP']);
+    expect(normalizeSourceTags(['source:demo', 'VIP'])).toEqual(['source:other', 'VIP']);
+    expect(sanitizeCsvText('=CMD|Instagram')).toBe('CMD|Instagram');
+    expect(normalizeTourType('honeymon')).toBe('Honeymoon');
+  });
+
+  it('validates and normalizes CSV rows (sources, typos, unknown -> Other, adults, invalid names/source length)', () => {
+    const csv = [
+      'Name,Phone,Email,Source,Tour Type,Number of Adults,Number of Children',
+      'Riya Sharma,9876543210,RIYA@EXAMPLE.COM,instgram,honeymon,2,0',
+      'Karan Rao,9876543211,karan@example.com,demo,family,3,2',
+      'Meera Nair,9876543212,meera@example.com,twiter,solo,1,0',
+      'Arjun Das,9876543213,arjun@example.com,quote sent,group,4,1',
+      '12345,9876543214,badname@example.com,Instagram,solo,1,0',
+      `Long Source,9876543215,long@example.com,${'a'.repeat(55)},solo,1,0`,
+    ].join('\n');
+
+    const result = parseContactsCSV(csv);
+    expect(result.validRows).toHaveLength(4);
+    expect(result.invalidRows).toHaveLength(2);
+    expect(result.validRows[0]).toMatchObject({ email: 'riya@example.com', source: 'Instagram', normalizedSourceCategory: 'Instagram', tourType: 'Honeymoon', numberOfAdults: 2 });
+    expect(result.validRows[1]).toMatchObject({ source: 'Other', normalizedSourceCategory: 'Other', tourType: 'Family', numberOfAdults: 3, numberOfChildren: 2 });
+    expect(result.validRows[2]).toMatchObject({ source: 'Twitter', normalizedSourceCategory: 'Twitter' });
+    expect(result.validRows[3]).toMatchObject({ source: 'Other', normalizedSourceCategory: 'Other' });
+    expect(result.invalidRows[0].error).toContain('letters');
+    expect(result.invalidRows[1].error).toContain('50 characters');
   });
 });

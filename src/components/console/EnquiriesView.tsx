@@ -5,7 +5,13 @@ import { BookUser, Check, Copy, Edit3, Loader2, Plus, PhoneCall, Search, Trash2,
 import { useConsole } from '@/context/ConsoleContext';
 import { EnquiryFormModal } from '@/components/console/EnquiryFormModal';
 import { formatTravelMonth } from '@/lib/contact-fields';
-import { ENQUIRY_STATUSES, ENQUIRY_STATUS_LABELS, STANDARD_LEAD_SOURCES } from '@/lib/enquiry-fields';
+import {
+  ENQUIRY_STATUSES,
+  ENQUIRY_STATUS_LABELS,
+  STANDARD_LEAD_SOURCES,
+  filterStaffForDropdown,
+  resolveContactSource,
+} from '@/lib/enquiry-fields';
 
 const control = 'rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-emerald-500/60 disabled:opacity-50';
 const statusStyle: Record<string, string> = {
@@ -16,29 +22,16 @@ const statusStyle: Record<string, string> = {
 };
 
 export function getContactSource(item: Record<string, any>): string {
-  if (item.source && typeof item.source === 'string' && item.source.trim()) {
-    const s = item.source.trim();
-    if (s.toLowerCase() === 'hosted_form' || s.toLowerCase() === 'web_form' || s.toLowerCase() === 'hosted public form') return 'Website Form';
-    if (s.toLowerCase() === 'manual') return 'Direct';
-    return s;
-  }
-  const tags: string[] = Array.isArray(item.tags) ? item.tags : [];
-  const sourceTag = tags.find((t: string) => t.toLowerCase().startsWith('source:'));
-  if (sourceTag) {
-    const raw = sourceTag.slice(7).trim();
-    if (!raw) return 'Direct';
-    if (raw.toLowerCase() === 'web_form' || raw.toLowerCase() === 'hosted_form') return 'Website Form';
-    return raw
-      .split(/[_\s-]+/)
-      .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-      .join(' ');
-  }
-  return 'Direct';
+  return resolveContactSource(item).canonical;
 }
 
 function getSourceBadgeClass(source: string): string {
   const s = source.toLowerCase();
   if (s.includes('google')) return 'border-blue-500/40 bg-blue-500/10 text-blue-300';
+  if (s.includes('twitter')) return 'border-sky-500/40 bg-sky-500/10 text-sky-300';
+  if (s.includes('whatsapp')) return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300';
+  if (s.includes('youtube')) return 'border-red-500/40 bg-red-500/10 text-red-300';
+  if (s.includes('linkedin')) return 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300';
   if (s.includes('insta') || s.includes('meta') || s.includes('fb') || s.includes('facebook')) return 'border-pink-500/40 bg-pink-500/10 text-pink-300';
   if (s.includes('web') || s.includes('form') || s.includes('public')) return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300';
   if (s.includes('referral') || s.includes('walk') || s.includes('direct')) return 'border-purple-500/40 bg-purple-500/10 text-purple-300';
@@ -96,26 +89,18 @@ export function EnquiriesView({ mine = false }: { mine?: boolean }) {
   }
 
   const staff = useMemo(
-    () => staffList.filter(member => member.status === 'active' && member.role !== 'viewer' && member.receivesLeads === true),
+    () => filterStaffForDropdown(staffList).filter(member => member.receivesLeads === true),
     [staffList]
   );
   const staffName = (id?: string | null) => (id ? staffList.find(member => member.id === id)?.name || 'Staff member' : '');
 
-  const availableSources = useMemo(() => {
-    // Start with all standard sources so dropdown always shows full options (BUG-064 & BUG-065)
-    const set = new Set<string>(STANDARD_LEAD_SOURCES);
-    contactsList.forEach(item => {
-      const src = getContactSource(item);
-      if (src) set.add(src);
-    });
-    return Array.from(set);
-  }, [contactsList]);
+  const availableSources = useMemo(() => [...STANDARD_LEAD_SOURCES, 'Other'], []);
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
     return contactsList.filter(item => {
       if (mine && item.assignedToId !== currentUser?.id) return false;
-      if (sourceFilter && getContactSource(item).toLowerCase() !== sourceFilter.toLowerCase()) return false;
+      if (sourceFilter && resolveContactSource(item).canonical !== sourceFilter) return false;
       if (statusFilter && item.enquiryStatus !== statusFilter) return false;
       if (!mine && ownerFilter) {
         if (ownerFilter === 'me' ? item.assignedToId !== currentUser?.id : ownerFilter === 'unassigned' ? !!item.assignedToId : item.assignedToId !== ownerFilter) return false;
