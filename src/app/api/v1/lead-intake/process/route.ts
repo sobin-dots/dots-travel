@@ -4,6 +4,8 @@ import { db } from '@/lib/db';
 import { authenticateRequest } from '@/lib/api-auth';
 import { processSubmission } from '@/lib/lead-intake/service';
 import { equalSecret } from '@/lib/lead-intake/normalize';
+import { getMetaAppConfig } from '@/lib/meta/config';
+import { refreshMetaTokenHealth, syncMetaPageLeads } from '@/lib/meta/service';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -24,6 +26,34 @@ export async function POST(req: NextRequest) {
   for (const row of due) {
     if (Date.now() - started > 240_000) break;
     await processSubmission(row.id); processed++;
+  }
+  if (isWorker && getMetaAppConfig().configured) {
+    try {
+      await refreshMetaTokenHealth();
+      const staleSyncCutoff = new Date(now.getTime() - 15 * 60_000);
+      const staleConnections = await db.leadConnection.findMany({
+        where: {
+          provider: 'meta',
+          enabled: true,
+          externalPageId: { not: null },
+          status: 'active',
+          OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lt: staleSyncCutoff } }],
+        },
+        select: { id: true, organizationId: true },
+        take: 10,
+      });
+      for (const conn of staleConnections) {
+        if (Date.now() - started > 240_000) break;
+        const synced = await syncMetaPageLeads({
+          organizationId: conn.organizationId,
+          connectionId: conn.id,
+          days: 1,
+        });
+        processed += synced.processed;
+      }
+    } catch (metaErr) {
+      console.warn('Meta scheduled sync notice:', metaErr instanceof Error ? metaErr.message : metaErr);
+    }
   }
   // Failures always surface in the console. Email is real delivery only, never simulated.
   let alertsSent = 0;

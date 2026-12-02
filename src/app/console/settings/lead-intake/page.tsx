@@ -101,7 +101,7 @@ type Intake = {
 };
 
 export default function LeadIntakeSettings() {
-  const { authFetch, bearerToken, currentOrg, handleSelectLead, setStaffList } = useConsole();
+  const { authFetch, bearerToken, currentOrg, fetchData, handleSelectLead, setStaffList } = useConsole();
   const router = useRouter();
   const [data, setData] = useState<Intake | null>(null);
   const [error, setError] = useState('');
@@ -225,6 +225,9 @@ export default function LeadIntakeSettings() {
       }
       if (!res.ok) throw new Error(json?.error || `Request failed (${res.status})`);
       await load();
+      if (path.endsWith('/process')) {
+        await fetchData();
+      }
       setMessage(
         path.endsWith('/process')
           ? `Processed ${json.processed} submissions successfully.`
@@ -1448,7 +1451,28 @@ ${JSON.stringify(samplePayload, null, 2)}`;
 
               {/* Meta Specific */}
               {provider === 'meta' && (
-                <div className="grid sm:grid-cols-2 gap-4 p-4 rounded-xl bg-zinc-950 border border-zinc-800">
+                <div className="space-y-4">
+                  <div className="p-3.5 rounded-xl bg-indigo-950/30 border border-indigo-800/60 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div>
+                      <p className="font-semibold text-indigo-200">
+                        Recommended: Connect via One-Click Meta Ads Manager
+                      </p>
+                      <p className="text-zinc-400 mt-0.5">
+                        Sign in with Facebook, pick your Ad Account &amp; Pages, and view Meta Leads without copying secrets.
+                      </p>
+                    </div>
+                    <Link
+                      href="/console/settings/meta-ads"
+                      className="px-3 py-1.5 rounded-lg bg-[#1877F2] hover:bg-[#166FE5] text-white font-semibold shrink-0"
+                    >
+                      Open Meta Ads Setup &rarr;
+                    </Link>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-4 p-4 rounded-xl bg-zinc-950 border border-zinc-800">
+                    <div className="sm:col-span-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      Advanced: Bring Your Own Meta App
+                    </div>
                   <div>
                     <label className="block text-xs font-medium text-zinc-300 mb-1">Meta App Secret</label>
                     <input
@@ -1486,6 +1510,7 @@ ${JSON.stringify(samplePayload, null, 2)}`;
                       pattern="v[0-9]+\.[0-9]+"
                       className="w-full bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-sm text-white"
                     />
+                  </div>
                   </div>
                 </div>
               )}
