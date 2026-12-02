@@ -64,6 +64,7 @@ model Organization {
   itineraryOptions      ItineraryOption[]
   leadConnections       LeadConnection[]
   leadSubmissions       LeadSubmission[]
+  metaAccounts          MetaAccount[]
   firstContactMinutes   Int @default(30)
 
   @@map("organizations")
@@ -616,20 +617,57 @@ model ItineraryOption {
   @@map("itinerary_options")
 }
 
+model MetaAccount {
+  id             String    @id @default(uuid())
+  organizationId String
+  fbUserId       String
+  name           String
+  pictureUrl     String?   @db.Text
+  credentials    Json      // encrypted AES-GCM { userAccessToken }
+  scopes         String[]  @default([])
+  tokenExpiresAt DateTime?
+  status         String    @default("active") // active | needs_reauth | revoked
+  lastCheckedAt  DateTime?
+  lastError      String?   @db.Text
+  connectedById  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  connections  LeadConnection[]
+
+  @@unique([organizationId, fbUserId])
+  @@index([organizationId])
+  @@map("meta_accounts")
+}
+
 model LeadConnection {
   id String @id @default(uuid())
   organizationId String
   name String
-  provider String // meta | google_ads | website | generic
+  provider String // meta | google_ads | google_forms | hosted_form | website | generic
   enabled Boolean @default(true)
   credentials Json // encrypted AES-GCM envelope, never returned by the API
   formNames Json @default("{}")
   lastReceivedAt DateTime?
+  metaAccountId String?
+  externalPageId String?
+  pageName String?
+  adAccountId String?
+  adAccountName String?
+  syncAllCampaigns Boolean @default(true)
+  campaignIds String[] @default([])
+  lastSyncedAt DateTime?
+  status String @default("active") // active | needs_reauth | webhook_error
+  statusMessage String? @db.Text
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  metaAccount MetaAccount? @relation(fields: [metaAccountId], references: [id], onDelete: SetNull)
   submissions LeadSubmission[]
+  @@unique([provider, externalPageId])
   @@index([organizationId])
+  @@index([externalPageId])
   @@map("lead_connections")
 }
 

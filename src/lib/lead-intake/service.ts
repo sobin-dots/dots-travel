@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { decryptData } from '@/lib/crypto';
 import { ASSIGNABLE_ROLES } from '@/lib/enquiry-fields';
 import { DuplicateTripEnquiryError, findCustomerContacts, findDuplicateTripEnquiry } from '@/lib/enquiry-duplicates';
+import { getMetaGraphVersion } from '@/lib/meta/config';
 import { enquirySchema, normalizeGoogle, normalizeMeta, type Enquiry } from './normalize';
 
 export type ConnectionSecrets = { webhookSecret: string; appSecret?: string; pageAccessToken?: string; pageId?: string; graphVersion?: string };
@@ -105,12 +106,35 @@ export async function createEnquiry(
   } });
 }
 
+class MetaRetrievalError extends Error {
+  status: number;
+  isAuthError: boolean;
+  constructor(message: string, status: number, isAuthError: boolean) {
+    super(message);
+    this.status = status;
+    this.isAuthError = isAuthError;
+  }
+}
+
 async function metaGet(id: string, fields: string, secrets: ConnectionSecrets) {
-  if (!secrets.pageAccessToken || !secrets.graphVersion) throw new Error('Configure the Meta page token and Graph API version');
-  const url = new URL(`https://graph.facebook.com/${secrets.graphVersion}/${encodeURIComponent(id)}`);
+  const graphVersion = secrets.graphVersion || getMetaGraphVersion();
+  if (!secrets.pageAccessToken || !graphVersion) throw new Error('Configure the Meta page token and Graph API version');
+  const url = new URL(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(id)}`);
   url.searchParams.set('fields', fields);
   const res = await fetch(url, { headers: { Authorization: `Bearer ${secrets.pageAccessToken}` }, signal: AbortSignal.timeout(15_000), cache: 'no-store' });
-  if (!res.ok) throw new Error(`Meta retrieval failed (HTTP ${res.status}); check page access and lead retrieval permissions`);
+  if (!res.ok) {
+    let errorCode: number | undefined;
+    try {
+      const errBody = await res.clone().json() as { error?: { code?: number } };
+      errorCode = errBody?.error?.code;
+    } catch {}
+    const isAuthError = res.status === 401 || errorCode === 190;
+    throw new MetaRetrievalError(
+      `Meta retrieval failed (HTTP ${res.status}); check page access and lead retrieval permissions`,
+      res.status,
+      isAuthError
+    );
+  }
   return res.json();
 }
 
@@ -134,6 +158,17 @@ export async function processSubmission(id: string) {
     if (submission.connection.provider === 'meta') {
       const secrets = connectionSecrets(submission.connection.credentials);
       const lead = await metaGet(submission.externalId, 'id,form_id,field_data,ad_id,ad_name,campaign_id,campaign_name,adset_id', secrets);
+      const campaignId = lead.campaign_id != null ? String(lead.campaign_id) : null;
+      if (
+        submission.connection.syncAllCampaigns === false &&
+        (!campaignId || !submission.connection.campaignIds.includes(campaignId))
+      ) {
+        await db.leadSubmission.updateMany({
+          where: { id, status: 'processing', claimToken },
+          data: { status: 'ignored', error: 'Campaign not selected for sync' },
+        });
+        return;
+      }
       const formId = String(lead.form_id);
       const name = names[formId] || (await metaGet(formId, 'name', secrets)).name;
       enquiry = normalizeMeta(lead, name);
@@ -157,6 +192,12 @@ export async function processSubmission(id: string) {
         status: 'ignored', error: message, leadId: error.duplicate.leadId,
       } });
       return;
+    }
+    if (error instanceof MetaRetrievalError && error.isAuthError) {
+      await db.leadConnection.updateMany({
+        where: { id: submission.connectionId },
+        data: { status: 'needs_reauth', statusMessage: message.slice(0, 1000) },
+      });
     }
     await db.leadSubmission.updateMany({ where: { id, claimToken }, data: {
       status: 'failed', error: message.slice(0, 1000), nextAttemptAt: new Date(Date.now() + Math.min(60, 2 ** submission.attempts) * 60_000),

@@ -107,7 +107,10 @@ export async function reserveInboundCall(input: { organizationId: string; callUu
     try {
       return await db.$transaction(async tx => {
         await tx.$queryRaw`SELECT set_config('lock_timeout', '750ms', true), set_config('statement_timeout', '1500ms', true)`;
-        await lockAgency(tx, input.organizationId);
+        // Serialize inbound reservations without waiting on the organization row lock
+        // used by lead intake and other CRM updates. Those unrelated writes must not
+        // delay Plivo's Answer URL past its short response window.
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${input.organizationId}), 1229870412)`;
         const existing = await tx.call.findUnique({ where: { plivoCallUuid: input.callUuid } });
         if (existing) {
           if (existing.organizationId !== input.organizationId) throw new Error('Call organization mismatch');
