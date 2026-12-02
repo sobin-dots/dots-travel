@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { db } from '@/lib/db';
 import { decryptData } from '@/lib/crypto';
 import { ASSIGNABLE_ROLES } from '@/lib/enquiry-fields';
+import { DuplicateTripEnquiryError, findCustomerContacts, findDuplicateTripEnquiry } from '@/lib/enquiry-duplicates';
 import { enquirySchema, normalizeGoogle, normalizeMeta, type Enquiry } from './normalize';
 
 export type ConnectionSecrets = { webhookSecret: string; appSecret?: string; pageAccessToken?: string; pageId?: string; graphVersion?: string };
@@ -61,43 +62,15 @@ export async function createEnquiry(
 ) {
   // The organization lock serializes matching and assignment across all app instances.
   await lockAgency(tx, organizationId);
-  const phoneMatch = input.phone ? await tx.contact.findUnique({ where: { organizationId_phone: { organizationId, phone: input.phone } } }) : null;
-  const emailMatches = input.email ? await tx.contact.findMany({ where: { organizationId, email: { equals: input.email, mode: 'insensitive' } }, take: 2 }) : [];
-  const conflictingMatches = emailMatches.length > 1 || (!!phoneMatch && emailMatches.some(c => c.id !== phoneMatch.id));
-  let contact = phoneMatch || (!conflictingMatches ? emailMatches[0] : null);
-  const changedIdentity = !!contact && (
-    (!!input.email && !!contact.email && comparableText(input.email) !== comparableText(contact.email)) ||
-    (!!input.phone && !!contact.phone && input.phone !== contact.phone)
-  );
-  const ambiguous = conflictingMatches || (!!connectionId && changedIdentity);
-  if (connectionId && ambiguous) contact = null;
-
-  if (connectionId && contact) {
-    const candidates = await tx.lead.findMany({
-      where: {
-        organizationId, contactId: contact.id, source, formId: input.formId,
-        stage: { notIn: ['confirmed', 'lost'] },
-        createdAt: { gte: new Date(receivedAt.getTime() - RESUBMISSION_WINDOW_MS), lte: new Date(receivedAt.getTime() + RESUBMISSION_WINDOW_MS) },
-        submissions: { some: { connectionId, status: 'processed' } },
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    });
-    const key = submissionMatchKey(input);
-    const existing = candidates.find(lead => {
-      const metadata = jsonObject(lead.metadata);
-      if (!metadata.contactTravelPreferences || metadata.contactMatchNeedsReview === true) return false;
-      return submissionMatchKey({
-        ...jsonObject(metadata.contactTravelPreferences),
-        name: metadata.customerName,
-        phone: metadata.customerPhone,
-        email: metadata.submittedEmail !== undefined ? metadata.submittedEmail : lead.customerEmail,
-        notes: metadata.enquiryNotes,
-        answers: metadata.formAnswers,
-      }) === key;
-    });
-    if (existing) return existing;
-  }
-
+  const matchingContacts = await findCustomerContacts(tx, organizationId, { phone: input.phone, email: input.email });
+  const phoneMatch = matchingContacts.find(contact => contact.phone === input.phone) || null;
+  const emailMatches = input.email
+    ? matchingContacts.filter(contact => contact.email?.toLowerCase() === input.email?.toLowerCase())
+    : [];
+  const ambiguous = emailMatches.length > 1 || (!!phoneMatch && emailMatches.some(c => c.id !== phoneMatch.id));
+  let contact = phoneMatch || (!ambiguous ? emailMatches[0] : null);
+  const duplicate = await findDuplicateTripEnquiry(tx, organizationId, matchingContacts, input);
+  if (duplicate) throw new DuplicateTripEnquiryError(duplicate);
   const repeat = contact ? await tx.lead.count({ where: { organizationId, contactId: contact.id } }) > 0 : false;
   const { destination, numberOfAdults, preferredTravelMonth, tourType, numberOfChildren, specialRequirements, city } = input;
   // A returning customer stays with the team member who already owns the enquiry, even if a
@@ -120,7 +93,7 @@ export async function createEnquiry(
   return tx.lead.create({ data: {
     ...fields, organizationId, source, title: title || `${name} — ${destination || 'Travel enquiry'}`,
     destination: destination || undefined,
-    headcountAdults: numberOfAdults ?? (fields as any).headcountAdults ?? 2,
+    headcountAdults: numberOfAdults ?? 2,
     contactId: contact?.id, customerEmail: email || contact?.email, itinerary: '', status: 'draft', createdAt: receivedAt,
     headcountChildren: numberOfChildren ?? 0,
     specialRequests: specialRequirements,
@@ -179,6 +152,12 @@ export async function processSubmission(id: string) {
     }, { timeout: 15_000 });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Import failed';
+    if (error instanceof DuplicateTripEnquiryError) {
+      await db.leadSubmission.updateMany({ where: { id, status: 'processing', claimToken }, data: {
+        status: 'ignored', error: message, leadId: error.duplicate.leadId,
+      } });
+      return;
+    }
     await db.leadSubmission.updateMany({ where: { id, claimToken }, data: {
       status: 'failed', error: message.slice(0, 1000), nextAttemptAt: new Date(Date.now() + Math.min(60, 2 ** submission.attempts) * 60_000),
     } });

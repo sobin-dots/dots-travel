@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { authenticateRequest } from '@/lib/api-auth';
 import { leadScope } from '@/lib/lead-access';
 import { getActiveCustomerQuotation, getLeadMarginAmount } from '@/lib/pipeline-metrics';
+import { getPipelineStage } from '@/lib/pipeline-stages';
 
 export const runtime = 'nodejs';
 
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
     let wonValue = 0;
 
     for (const lead of leads) {
-      const stage = columns[lead.stage] ? lead.stage : 'new_inquiry';
+      const stage = getPipelineStage(lead.stage);
       const hasSupplierQuote = lead.supplierQuotations && lead.supplierQuotations.length > 0;
       const latestQuote = getActiveCustomerQuotation(lead) || lead.quotations[0];
       const selectedSuppQuote =

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { authenticateRequest } from '@/lib/api-auth';
 import { contactScope, managesLeads } from '@/lib/lead-access';
-import { UpdateEnquirySchema, dedupeTags } from '@/lib/enquiry-fields';
+import { UpdateEnquirySchema, dedupeTags, normalizeLeadSource, normalizeSourceTags } from '@/lib/enquiry-fields';
 import { EnquiryError, assertAssignable, enquiryErrorResponse, enquiryInclude, lockAgency } from '@/lib/enquiry-server';
 
 export const runtime = 'nodejs';
@@ -63,11 +63,12 @@ export async function PATCH(req: NextRequest, context: Context) {
         if (assignedToId) await assertAssignable(tx, auth!.organizationId, assignedToId);
       }
 
+      const normalizedTags = tags ? normalizeSourceTags(dedupeTags(tags)) : undefined;
       const updated = await tx.contact.updateMany({
         where: { id, organizationId: auth!.organizationId, updatedAt: existing.updatedAt },
         data: {
           ...rest,
-          ...(tags ? { tags: dedupeTags(tags) } : {}),
+          ...(normalizedTags ? { tags: normalizedTags } : {}),
           ...(ownerChanges ? { assignedToId, assignedAt: assignedToId ? new Date() : null } : {}),
         },
       });
@@ -82,15 +83,12 @@ export async function PATCH(req: NextRequest, context: Context) {
         }
         if (rest.enquiryStatus) leadUpdateData.stage = rest.enquiryStatus;
         if (rest.enquiryTag) leadUpdateData.temperature = rest.enquiryTag;
-        if (tags) {
-          const finalTags = dedupeTags(tags);
-          leadUpdateData.tags = finalTags;
-          const srcTag = finalTags.find(t => t.toLowerCase().startsWith('source:'));
-          if (srcTag) {
-            const srcName = srcTag.slice(7).trim().split(/[_\s-]+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-            leadUpdateData.source = srcName;
-            leadUpdateData.formName = srcName;
-          }
+        if (normalizedTags) {
+          leadUpdateData.tags = normalizedTags;
+          const srcTag = normalizedTags.find(t => t.toLowerCase().startsWith('source:'));
+          const srcName = srcTag ? normalizeLeadSource(srcTag.slice(7)).displayLabel : 'Direct';
+          leadUpdateData.source = srcName;
+          leadUpdateData.formName = srcName;
         }
         if (rest.destination !== undefined) {
           leadUpdateData.destination = rest.destination || null;

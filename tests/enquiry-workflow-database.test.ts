@@ -77,6 +77,20 @@ suite('Contact-centered enquiry ownership and call conversion', () => {
     const mine = await listEnquiries(request('enquiries?assignedTo=me', undefined, 1));
     expect((await mine.json()).objects).toContainEqual(expect.objectContaining({ id: contact.id, assignedToId: userIds[1] }));
   });
+  it('rejects the same customer trip but creates a new enquiry for a different trip', async () => {
+    const firstTrip = { ...profile, destination: 'Japan', preferredTravelMonth: '2027-04' };
+    const first = await addEnquiry(request('enquiries', firstTrip));
+    expect(first.status).toBe(201);
+
+    const duplicate = await addEnquiry(request('enquiries', { ...firstTrip, destination: ' JAPAN ', preferredTravelMonth: '04/2027' }));
+    expect(duplicate.status).toBe(409);
+    expect((await duplicate.json()).api_id).toBe('duplicate_enquiry');
+
+    const differentTrip = await addEnquiry(request('enquiries', { ...firstTrip, destination: 'Thailand' }));
+    expect(differentTrip.status).toBe(201);
+    expect(await db.contact.count({ where: { organizationId } })).toBe(1);
+    expect(await db.lead.count({ where: { organizationId } })).toBe(2);
+  });
 
   it('assigns new enquiry profiles in round robin without requiring itinerary creation', async () => {
     const first = await addEnquiry(request('enquiries', { ...profile }));

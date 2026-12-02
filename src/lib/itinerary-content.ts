@@ -130,3 +130,170 @@ export function assertTripInput(input: Record<string, any>): void {
     }
   }
 }
+
+export type ItinerarySectionTarget =
+  | { kind: 'overview' }
+  | { kind: 'accommodations' }
+  | { kind: 'day'; dayNumber: number }
+  | { kind: 'experiences' }
+  | { kind: 'quotation' };
+
+export interface ExtractedItinerarySection {
+  startLine: number;
+  endLine: number;
+  headingLine: string;
+  editableText: string;
+}
+
+const SLOT_HEADING_RE = /^(morning|afternoon|evening|programme|program|main programme|activities)(?:\s*:|$)/i;
+const KNOWN_SECTION_RE =
+  /^(?:\d+[.)]\s*)?(?:package includes|package excludes|inclusions|exclusions|before travel|curated accommodations|guest preferences|executive summary|overview|quotation|pricing)\s*:?$/i;
+
+function classifySectionHeading(rawLine: string): Exclude<ItinerarySectionTarget['kind'], 'day'> | 'other' | null {
+  const trimmed = rawLine.trim();
+  if (!/^#{2,3}\s+/.test(trimmed)) return null;
+  const heading = trimmed.replace(/^#{2,3}\s+/, '').trim();
+  if (matchItineraryDay(trimmed)) return null;
+  const lower = heading.toLowerCase();
+  if (lower.includes('executive summary') || lower.includes('overview')) return 'overview';
+  if (lower.includes('accommodation') || lower.includes('hotel') || lower.includes('resort')) return 'accommodations';
+  if (
+    lower.includes('experience') ||
+    lower.includes('highlight') ||
+    lower.includes('activities') ||
+    lower.includes('package includes') ||
+    lower.includes('inclusions')
+  ) {
+    return 'experiences';
+  }
+  if (lower.includes('quotation') || lower.includes('scope') || lower.includes('budget') || lower.includes('pricing')) {
+    return 'quotation';
+  }
+  return 'other';
+}
+
+function normalizeSectionLines(text: string): string[] {
+  return normalizeItineraryText(text)
+    .replace(/\s*---\s*(#{1,3}\s+)/g, '\n$1')
+    .replace(/\s+(#{2,3}\s+\d+\.\s+)/g, '\n$1')
+    .split('\n');
+}
+
+function trimTrailingBlankLines(lines: string[], start: number, end: number): number {
+  let cursor = end;
+  while (cursor > start && (!lines[cursor - 1].trim() || lines[cursor - 1].trim() === '---')) {
+    cursor -= 1;
+  }
+  return cursor;
+}
+
+export function extractItinerarySection(
+  itineraryText: string | null | undefined,
+  target: ItinerarySectionTarget
+): ExtractedItinerarySection | null {
+  if (!itineraryText || typeof itineraryText !== 'string' || !itineraryText.trim()) return null;
+  const lines = normalizeSectionLines(itineraryText);
+
+  if (target.kind === 'day') {
+    let startLine = -1;
+    let endLine = lines.length;
+
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      const dayHeading = trimmed ? matchItineraryDay(trimmed) : null;
+
+      if (startLine === -1) {
+        if (dayHeading && dayHeading.dayNumber === target.dayNumber) {
+          startLine = i;
+        }
+        continue;
+      }
+
+      if (!trimmed || trimmed === '---') continue;
+      if (dayHeading) {
+        endLine = i;
+        break;
+      }
+      const clean = cleanItineraryLine(trimmed.replace(/^#{1,6}\s*/, ''));
+      const isSlot = SLOT_HEADING_RE.test(clean);
+      if ((/^#{1,6}\s/.test(trimmed) && !isSlot) || KNOWN_SECTION_RE.test(clean)) {
+        endLine = i;
+        break;
+      }
+    }
+
+    if (startLine === -1) return null;
+    const trimmedEnd = trimTrailingBlankLines(lines, startLine, endLine);
+    return {
+      startLine,
+      endLine: trimmedEnd,
+      headingLine: lines[startLine],
+      editableText: lines.slice(startLine, trimmedEnd).join('\n').trim(),
+    };
+  }
+
+  let startLine = -1;
+  let endLine = lines.length;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    const kind = classifySectionHeading(trimmed);
+    const isDay = Boolean(trimmed && matchItineraryDay(trimmed));
+
+    if (startLine === -1) {
+      if (kind === target.kind) {
+        startLine = i;
+      }
+      continue;
+    }
+
+    if (kind !== null || isDay) {
+      endLine = i;
+      break;
+    }
+  }
+
+  if (startLine === -1) return null;
+  const trimmedEnd = trimTrailingBlankLines(lines, startLine + 1, endLine);
+  return {
+    startLine,
+    endLine: trimmedEnd,
+    headingLine: lines[startLine],
+    editableText: lines.slice(startLine + 1, trimmedEnd).join('\n').trim(),
+  };
+}
+
+export function replaceItinerarySection(
+  itineraryText: string,
+  target: ItinerarySectionTarget,
+  nextEditableText: string
+): string {
+  const lines = normalizeSectionLines(itineraryText);
+  const section = extractItinerarySection(itineraryText, target);
+  const cleanedNext = nextEditableText.replace(/\r\n?/g, '\n').trim();
+
+  if (!section) {
+    if (target.kind === 'overview' && cleanedNext) {
+      const insertAt = lines.findIndex((raw) => /^#{2,6}\s+/.test(raw.trim()) || Boolean(matchItineraryDay(raw.trim())));
+      const block = ['## 1. Executive Summary', cleanedNext, ''];
+      if (insertAt === -1) {
+        return [...lines, '', ...block].join('\n').trim();
+      }
+      return [...lines.slice(0, insertAt), ...block, ...lines.slice(insertAt)].join('\n').trim();
+    }
+    return itineraryText;
+  }
+
+  const replacementLines =
+    target.kind === 'day'
+      ? cleanedNext.split('\n')
+      : [section.headingLine, ...cleanedNext.split('\n')];
+
+  const updated = [
+    ...lines.slice(0, section.startLine),
+    ...replacementLines,
+    ...lines.slice(section.endLine),
+  ];
+
+  return updated.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}

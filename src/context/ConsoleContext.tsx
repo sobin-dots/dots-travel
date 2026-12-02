@@ -2148,6 +2148,15 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
             revisionNotes: newRevisionNotes,
             status: revisedLead?.status || prev.status,
           }));
+          if (revisedLead?.id) {
+            setLeadsList((prev) =>
+              prev.map((item) =>
+                item.id === revisedLead.id
+                  ? { ...item, ...revisedLead, itinerary: newItinerary, revisionNotes: newRevisionNotes }
+                  : item
+              )
+            );
+          }
           setLeadRevisionNotes('');
           fetchData();
           alert('Itinerary revised successfully!');

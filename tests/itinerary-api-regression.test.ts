@@ -166,6 +166,93 @@ describe('Itinerary API persistence and dispatch', () => {
     expect((await response.json()).lead).toMatchObject({ durationDays: 1, returnDate: '2027-02-20T00:00:00.000Z' });
   });
 
+  it('updates destination, children count, hotel category, duration, return date, and title on AI revision without auto-sending email (BUG-076 & BUG-077)', async () => {
+    const keralaProgramme = 'Morning: Arrive in Kochi and transfer by private AC vehicle to Munnar hills surrounded by lush tea gardens. Afternoon: Visit tea museum and scenic viewpoints with family-friendly stops. Evening: Check into a 5-star luxury hill resort in Munnar.';
+    const keralaItinerary = [
+      '# 4-Day Kerala Luxury Family Retreat',
+      '- Destination: Kerala',
+      '- Duration: 4 Days / 3 Nights',
+      '- Party Size: 2 Adults, 3 Children',
+      '- Accommodation Category: 5-star Luxury Hotel',
+      '',
+      ...Array.from({ length: 4 }, (_, i) => `### Day ${i + 1}: Kerala Discovery\n${keralaProgramme}`),
+    ].join('\n');
+    vi.mocked(reviseItineraryWithDeepSeek).mockResolvedValue(keralaItinerary);
+
+    const response = await revise(
+      req(`${lead.id}/revise`, {
+        revisionNotes: 'Change destination to Kerala, 4 days, 3 children, and upgrade hotel to 5-star luxury',
+      }),
+      context
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.lead).toMatchObject({
+      destination: 'Kerala',
+      title: '4-Day Kerala Luxury Family Retreat',
+      durationDays: 4,
+      headcountChildren: 3,
+      hotelTier: 'luxury_5star',
+      returnDate: '2027-02-23T00:00:00.000Z',
+    });
+    expect(reviseItineraryWithDeepSeek).toHaveBeenCalledWith(
+      lead.itinerary,
+      'Change destination to Kerala, 4 days, 3 children, and upgrade hotel to 5-star luxury',
+      'org-a',
+      null,
+      expect.objectContaining({
+        destination: lead.destination,
+        durationDays: 5,
+        headcountAdults: 2,
+        headcountChildren: 1,
+      })
+    );
+    expect(sendCustomerItineraryEmail).not.toHaveBeenCalled();
+
+    // Proposal PDF immediately reflects the revised destination, hotel tier, children count, and Kerala itinerary
+    vi.mocked(db.lead.findFirst).mockResolvedValue({ ...lead, ...body.lead } as any);
+    const pdfRes = await pdf(req(`${lead.id}/pdf`), context);
+    expect(pdfRes.status).toBe(200);
+    const doc = await PDFDocument.load(await pdfRes.arrayBuffer());
+    let pdfText = '';
+    for (const page of doc.getPages()) {
+      const contents = page.node.Contents();
+      for (const reference of contents instanceof PDFArray ? contents.asArray() : [contents]) {
+        const stream = doc.context.lookup(reference!);
+        if (!(stream instanceof PDFRawStream)) continue;
+        const operators = Buffer.from(decodePDFRawStream(stream).decode()).toString();
+        for (const match of operators.matchAll(/<([0-9a-f]+)>\s*Tj/gi)) {
+          pdfText += Buffer.from(match[1], 'hex').toString('latin1') + '\n';
+        }
+      }
+    }
+    expect(pdfText).toContain('Kerala');
+    expect(pdfText).toContain('Munnar');
+    expect(pdfText).toContain('5-star luxury hotel');
+    expect(pdfText).toContain('3 Children');
+  });
+
+  it('uses updated-itinerary wording when manually re-sending a revised lead to the customer', async () => {
+    vi.mocked(db.lead.findFirst).mockResolvedValue({
+      ...lead,
+      revisionNotes: 'Change destination to Kerala',
+      customerSentAt: new Date('2026-11-20T10:00:00.000Z'),
+    } as any);
+    vi.mocked(sendCustomerItineraryEmail).mockResolvedValue({ success: true, id: 'email-rev-1' });
+
+    const response = await send(
+      req(`${lead.id}/send`, { target: 'customer', customerEmail: 'client@example.com' }),
+      context
+    );
+    expect(response.status).toBe(200);
+    expect(sendCustomerItineraryEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'client@example.com',
+        isRevision: true,
+      })
+    );
+  });
+
   it('rejects stale AI results when another update wins during generation', async () => {
     vi.mocked(db.lead.update).mockRejectedValueOnce({ code: 'P2025' });
     const response = await update(req(lead.id, { regenerateItinerary: true }, 'PATCH'), context);

@@ -8,13 +8,14 @@ import { signAccessToken } from '@/lib/auth-tokens';
 import { createEnquiry, processSubmission, receiveSubmission } from '@/lib/lead-intake/service';
 import { enquirySchema } from '@/lib/lead-intake/normalize';
 import { POST as webhook, GET as verifyMeta } from '@/app/api/v1/webhooks/leads/[connectionId]/route';
-import { GET as leads } from '@/app/api/v1/leads/route';
+import { GET as leads, POST as createLead } from '@/app/api/v1/leads/route';
 import { GET as detail } from '@/app/api/v1/leads/[id]/route';
 import { GET as settings, POST as connect, PATCH as changeSettings } from '@/app/api/v1/lead-intake/route';
 import { PATCH as qualify } from '@/app/api/v1/leads/[id]/qualification/route';
 import { POST as worker } from '@/app/api/v1/lead-intake/process/route';
 import { POST as createStaff } from '@/app/api/v1/users/route';
 import { POST as submitHostedForm } from '@/app/api/v1/public/enquiry/[connectionId]/route';
+import { POST as publicEnquiry } from '@/app/api/v1/public/enquiry/[connectionId]/route';
 
 const suite = process.env.LEAD_INTAKE_DATABASE_TESTS === '1' ? describe : describe.skip;
 suite('Lead intake with an isolated PostgreSQL schema', () => {
@@ -23,6 +24,9 @@ suite('Lead intake with an isolated PostgreSQL schema', () => {
   const userIds: string[] = [];
   const req = (path: string, body?: unknown, token?: string, method = 'POST', headers: Record<string, string> = {}) => new NextRequest(`http://localhost/api/v1/${path}`, { method: body === undefined && method === 'POST' ? 'GET' : method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   const input = (id: string = randomUUID()) => enquirySchema.parse({ submissionId: id, name: 'Jane', phone: '+919876543210', email: 'jane@example.com', formId: 'trip', formName: 'Summer trips' });
+  const tripInput = (id: string, destination: string, preferredTravelMonth: string) => enquirySchema.parse({
+    ...input(id), destination, preferredTravelMonth,
+  });
   async function connection(provider = 'website', extra = {}) {
     return db.leadConnection.create({ data: { organizationId, name: 'Test form', provider, credentials: { ...encryptData(JSON.stringify({ webhookSecret: secret, ...extra })) }, formNames: { '12': 'Google summer form' } } });
   }
@@ -105,55 +109,53 @@ suite('Lead intake with an isolated PostgreSQL schema', () => {
     expect(await db.lead.count({ where: { organizationId } })).toBe(1);
     expect((await db.leadSubmission.findUniqueOrThrow({ where: { id: rows[0].id } })).status).toBe('processed');
   });
-  it('links concurrent repeat submissions to one lead and keeps both original submissions', async () => {
+  it('marks a repeated customer, destination and travel month as ignored without retrying', async () => {
     const c = await connection();
-    const first = await receiveSubmission(c, 'first', { ...input('first'), destination: 'India', tourType: 'Family' });
-    const second = await receiveSubmission(c, 'second', { ...input('second'), name: 'Jane (test)', destination: 'india', tourType: 'Family' });
+    const first = await receiveSubmission(c, 'trip-one', tripInput('trip-one', 'Japan', '2027-04'));
+    const second = await receiveSubmission(c, 'trip-two', tripInput('trip-two', '  JAPAN ', '04/2027'));
     await Promise.all([processSubmission(first.id), processSubmission(second.id)]);
 
-    const saved = await db.leadSubmission.findMany({ where: { connectionId: c.id } });
-    expect(saved).toHaveLength(2);
-    expect(saved.every(row => row.status === 'processed' && !!row.leadId)).toBe(true);
-    expect(new Set(saved.map(row => row.leadId)).size).toBe(1);
+    const duplicate = await db.leadSubmission.findFirstOrThrow({ where: { organizationId, status: 'ignored' } });
+    expect(duplicate).toMatchObject({ status: 'ignored', error: expect.stringContaining('2027-04') });
+    expect(await db.leadSubmission.count({ where: { organizationId, status: 'processed' } })).toBe(1);
     expect(await db.lead.count({ where: { organizationId } })).toBe(1);
-    const intake = await (await settings(req('lead-intake', undefined, ownerToken))).json();
-    expect(intake.submissions.filter((row: { linkedToExistingLead?: boolean }) => row.linkedToExistingLead)).toHaveLength(1);
   });
-  it('keeps a new lead for a different trip or a repeat outside the submission window', async () => {
+  it('returns a conflict for a duplicate hosted public form submission', async () => {
     const c = await connection();
-    const original = await receiveSubmission(c, 'older', { ...input('older'), destination: 'India' });
-    await db.leadSubmission.update({ where: { id: original.id }, data: { createdAt: new Date(Date.now() - 25 * 60 * 60_000) } });
-    await processSubmission(original.id);
-    for (const destination of ['India', 'Japan']) {
-      const row = await receiveSubmission(c, destination, { ...input(destination), destination });
-      await processSubmission(row.id);
-    }
-    expect(await db.lead.count({ where: { organizationId } })).toBe(3);
-    expect(await db.contact.count({ where: { organizationId } })).toBe(1);
+    const context = { params: Promise.resolve({ connectionId: c.id }) };
+    const payload = {
+      name: 'Jane', phone: '+919876543210', email: 'jane@example.com',
+      destination: 'Japan', preferredTravelMonth: '2027-04',
+    };
+    const request = () => req(
+      `public/enquiry/${c.id}`,
+      payload,
+      undefined,
+      'POST',
+      { 'X-Lead-Secret': secret, 'X-Org-Id': organizationId }
+    );
+    expect((await publicEnquiry(request(), context)).status).toBe(201);
+    const duplicate = await publicEnquiry(request(), context);
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.json()).toMatchObject({ code: 'duplicate_enquiry' });
   });
-  it('flags a shared phone with a different email and avoids linking the lead to the other contact', async () => {
-    const c = await connection();
-    const first = await receiveSubmission(c, 'first', input('first'));
-    await processSubmission(first.id);
-    const second = await receiveSubmission(c, 'second', { ...input('second'), name: 'Shared phone', email: 'another@example.com' });
-    await processSubmission(second.id);
+  it('returns a conflict for direct lead API duplicates', async () => {
+    await db.$transaction(tx => createEnquiry(tx, organizationId, 'website', tripInput('existing', 'Japan', '2027-04')));
+    const response = await createLead(req('leads', tripInput('duplicate', 'Japan', '2027-04'), ownerToken));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'duplicate_enquiry' });
+  });
+  it('allows the same customer to create enquiries for a different destination or travel month', async () => {
+    await db.$transaction(tx => createEnquiry(tx, organizationId, 'website', tripInput('trip-one', 'Japan', '2027-04')));
+    await db.$transaction(tx => createEnquiry(tx, organizationId, 'website', tripInput('trip-two', 'Japan', '2027-05')));
+    await db.$transaction(tx => createEnquiry(tx, organizationId, 'website', tripInput('trip-three', 'Thailand', '2027-04')));
+    await db.$transaction(tx => createEnquiry(tx, organizationId, 'website', enquirySchema.parse({
+      ...tripInput('trip-four', 'Japan', '2027-04'),
+      name: 'Another customer', phone: '+919876543211', email: 'another@example.com',
+    })));
 
-    const saved = await db.leadSubmission.findUniqueOrThrow({ where: { id: second.id }, include: { lead: true } });
-    expect(saved.lead).toMatchObject({ contactId: null, customerEmail: 'another@example.com', metadata: { contactMatchNeedsReview: true } });
-    expect(await db.contact.findFirst({ where: { organizationId } })).toMatchObject({ email: 'jane@example.com' });
-    const intake = await (await settings(req('lead-intake', undefined, ownerToken))).json();
-    expect(intake.submissions.find((row: { id: string }) => row.id === second.id)).toMatchObject({ contactMatchNeedsReview: true });
-  });
-  it('reuses the lead when a hosted form sends the same trip request twice', async () => {
-    const c = await connection('hosted_form');
-    const body = { name: 'Jane', phone: '+919876543210', email: 'jane@example.com', destination: 'India', tourType: 'Family' };
-    const submit = () => submitHostedForm(req(`public/enquiry/${c.id}`, body), { params: Promise.resolve({ connectionId: c.id }) });
-    const responses = await Promise.all([submit(), submit()]);
-    expect(responses.map(response => response.status)).toEqual([201, 201]);
-    const results = await Promise.all(responses.map(response => response.json()));
-    expect(results[0].leadId).toBe(results[1].leadId);
-    expect(await db.lead.count({ where: { organizationId } })).toBe(1);
-    expect(await db.leadSubmission.count({ where: { connectionId: c.id } })).toBe(2);
+    expect(await db.lead.count({ where: { organizationId } })).toBe(4);
+    expect(await db.contact.count({ where: { organizationId } })).toBe(2);
   });
   it('authenticates Google webhooks and captures exact form attribution', async () => {
     const c = await connection('google_ads'); const context = { params: Promise.resolve({ connectionId: c.id }) };

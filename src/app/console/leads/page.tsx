@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useConsole } from '@/context/ConsoleContext';
 import { computePipelineKpis, getLeadQuotedPrice } from '@/lib/pipeline-metrics';
+import { getPipelineStage } from '@/lib/pipeline-stages';
 
 const PIPELINE_STAGES = [
   { id: 'new_inquiry', label: 'New Inquiry', color: 'from-cyan-500/20 to-blue-500/10', border: 'border-cyan-500/30', badge: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30' },
@@ -256,7 +257,7 @@ export default function LeadsPage() {
       {viewMode === 'kanban' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3.5 overflow-x-auto pb-4">
           {PIPELINE_STAGES.map((col, colIdx) => {
-            const colLeads = leadsList.filter((l) => (l.stage || 'new_inquiry') === col.id);
+            const colLeads = leadsList.filter((l) => getPipelineStage(l.stage) === col.id);
             const colValue = colLeads.reduce((s, l) => {
               const val = getLeadQuotedPrice(l);
               return s + (val ?? 0);
@@ -416,7 +417,7 @@ export default function LeadsPage() {
                     const durationDays = getLeadDurationDays(lead);
                     const customerName = getLeadCustomerName(lead);
                     const customerPhone = getLeadCustomerPhone(lead);
-                    const currentStageConfig = PIPELINE_STAGES.find((s) => s.id === (lead.stage || 'new_inquiry')) || PIPELINE_STAGES[0];
+                    const currentStageConfig = PIPELINE_STAGES.find((s) => s.id === getPipelineStage(lead.stage)) || PIPELINE_STAGES[0];
 
                     return (
                       <tr key={lead.id} className="hover:bg-zinc-800/30 transition">
