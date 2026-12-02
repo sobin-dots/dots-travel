@@ -19,6 +19,7 @@ import {
   Shield,
   Sparkles,
   TrendingUp,
+  Megaphone,
   X,
   Bell,
 } from 'lucide-react';
@@ -76,6 +77,7 @@ export function ConsoleSidebar() {
               { href: '/console/settings', label: 'Platform & BYOK', exact: true },
               { href: '/console/settings/itinerary-rules', label: 'Itinerary Rules', icon: Sparkles },
               { href: '/console/settings/lead-intake', label: 'Lead Intake', icon: BookUser },
+              { href: '/console/settings/meta-ads', label: 'Meta Ads', icon: Megaphone },
             ],
           },
           { href: '/console/audit', label: 'Audit Log', icon: Shield },

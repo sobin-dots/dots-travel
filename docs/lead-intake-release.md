@@ -24,7 +24,9 @@ Create a Google Ads connection. Configure its callback URL and secret as the lea
 
 ### Meta
 
-Create a Meta connection with app secret, Page access token, Page ID, Graph API version enabled for the app, and webhook verification token. Configure the callback in the app's Page webhooks and subscribe to `leadgen`; install/subscribe the app on the Page. Grant the required lead retrieval permissions and arrange token renewal. The receiver verifies the raw-body SHA-256 signature and Page ID. The worker retrieves the lead and form name from Graph API. Configure form-name overrides if needed. A Meta app can have callback constraints: use the existing agency/app's subscription arrangement when provisioning each connection rather than overwriting another callback. See [Meta's setup and permissions](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/webhooks-for-leadgen).
+The recommended flow is **Settings -> Meta Ads** (`/console/settings/meta-ads`), which uses the single platform Meta App (`META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `META_GRAPH_VERSION`) for one-click Facebook OAuth, ad account & campaign filtering, automatic `/{page-id}/subscribed_apps` webhook subscription on `/api/v1/webhooks/meta`, lead listing, and 7/30-day backfill. See [docs/meta-ads-app-review.md](meta-ads-app-review.md) for App Review & Business Suite Leads Access steps.
+
+As an **Advanced / custom Meta App** fallback under Settings -> Lead Intake, you can still create a per-connection Meta entry with its own app secret, Page access token, Page ID, Graph API version, and verification token. In both cases the worker retrieves the lead and form name from Graph API, applies optional campaign filters (`syncAllCampaigns` / `campaignIds`), and routes the enquiry via sales rotation. See [Meta's setup and permissions](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/webhooks-for-leadgen).
 
 ### Google Forms
 
