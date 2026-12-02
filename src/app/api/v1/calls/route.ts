@@ -7,6 +7,7 @@ import { getTelephonyProvider, getTenantTelephonyProvider } from '@/lib/telephon
 import { contactScope, managesLeads } from '@/lib/lead-access';
 import { getCallScopeWhere } from '@/lib/call-access';
 import { syncRecentOrgCallsFromPlivo } from '@/lib/telephony/plivo-call-sync';
+import { normalizeDialablePhone } from '@/lib/telephony/call-callback';
 
 export const runtime = 'nodejs';
 
@@ -298,7 +299,7 @@ export async function POST(req: NextRequest) {
       to,
       mode,
       xml,
-      forwardTo,
+      forwardTo: requestedForwardTo,
       url,
       record,
       transcribe,
@@ -306,6 +307,22 @@ export async function POST(req: NextRequest) {
       machineDetection,
       timeLimit,
     } = parsed.data;
+
+    const forwardTo = mode === 'bridge' ? normalizeDialablePhone(requestedForwardTo) : requestedForwardTo;
+    if (mode === 'bridge') {
+      if (!forwardTo || !normalizeDialablePhone(to)) {
+        return NextResponse.json(
+          { api_id: 'bad_req', error: 'Mobile Bridge requires valid staff and customer phone numbers with country codes.' },
+          { status: 400 }
+        );
+      }
+      if (forwardTo === to) {
+        return NextResponse.json(
+          { api_id: 'bad_req', error: 'Choose a staff mobile number different from the customer number.' },
+          { status: 400 }
+        );
+      }
+    }
 
     // Verify phone number ownership
     const phoneNumber = await db.phoneNumber.findFirst({

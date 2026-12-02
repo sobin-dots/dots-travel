@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { processIncomingWebhook, resolveRequestBaseUrl } from '@/lib/webhook-helper';
 import { PlivoXmlBuilder } from '@/lib/telephony/xml/builder';
 import { callRoutingState, dialAttemptUrl, InboundRoutingTimeoutError, reserveInboundCall } from '@/lib/telephony/agent-routing';
+import { normalizeDialablePhone } from '@/lib/telephony/call-callback';
 import {
   resolveTenantPlivoIntegration,
   resolveOrgWebhookUrls,
@@ -49,7 +50,6 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
   const urlObj = new URL(req.url);
   const mode = urlObj.searchParams.get('mode') || params.mode || 'default';
   const forwardTo = urlObj.searchParams.get('forwardTo') || params.forwardTo;
-  const connectTo = urlObj.searchParams.get('connectTo') || params.connectTo;
 
   const requestBase = resolveRequestBaseUrl(req, urlObj.host);
 
@@ -117,7 +117,9 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
   let inboundCallHandled = false;
   const dialCallbackUrl = `${effectiveBaseUrl}/api/v1/webhooks/voice/dial?orgId=${effectiveOrgId}`;
 
-  const isSipEndpointCall = Boolean(
+  const isBridgeCall = mode === 'bridge';
+  // Plivo also marks the PSTN staff leg of a mobile bridge as outbound.
+  const isSipEndpointCall = !isBridgeCall && Boolean(
     rawFrom.startsWith('sip:') ||
       /^(?:agent_|a[0-9a-f]{16})/i.test(rawFrom) ||
       params.Direction === 'outbound' ||
@@ -151,10 +153,14 @@ async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
         callbackUrl: dialCallbackUrl,
         callbackMethod: 'POST',
       });
-  } else if (mode === 'bridge' && (connectTo || forwardTo)) {
+  } else if (isBridgeCall) {
     // Mobile Phone Bridge mode: Plivo called the Staff / Agent's mobile phone first.
     // Now that the agent answered, play a brief whisper and dial the recipient customer (connectTo).
-    const targetCustomer = connectTo || forwardTo;
+    const targetCustomer = normalizeDialablePhone(urlObj.searchParams.get('connectTo') || params.connectTo);
+    if (!targetCustomer || targetCustomer === normalizeDialablePhone(destinationNumber) || targetCustomer === normalizeDialablePhone(forwardTo)) {
+      console.warn('[Plivo Answer] Missing or repeated customer number for mobile bridge', { callUuid: timing.callUuid });
+      return new NextResponse(builder.hangup().toXml(), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
+    }
     const callerId = resolvedCallerId || params.From || params.from || '';
     builder
       .speak('Connecting you to the customer now. This call is recorded.', {
