@@ -1,11 +1,17 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BookUser, Check, Copy, Edit3, Loader2, Plus, PhoneCall, Search, Trash2, Upload, UserCheck } from 'lucide-react';
 import { useConsole } from '@/context/ConsoleContext';
 import { EnquiryFormModal } from '@/components/console/EnquiryFormModal';
 import { formatTravelMonth } from '@/lib/contact-fields';
-import { ENQUIRY_STATUSES, ENQUIRY_STATUS_LABELS, STANDARD_LEAD_SOURCES } from '@/lib/enquiry-fields';
+import {
+  ENQUIRY_STATUSES,
+  ENQUIRY_STATUS_LABELS,
+  STANDARD_LEAD_SOURCES,
+  filterStaffForDropdown,
+  resolveContactSource,
+} from '@/lib/enquiry-fields';
 
 const control = 'rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-emerald-500/60 disabled:opacity-50';
 const statusStyle: Record<string, string> = {
@@ -16,29 +22,16 @@ const statusStyle: Record<string, string> = {
 };
 
 export function getContactSource(item: Record<string, any>): string {
-  if (item.source && typeof item.source === 'string' && item.source.trim()) {
-    const s = item.source.trim();
-    if (s.toLowerCase() === 'hosted_form' || s.toLowerCase() === 'web_form' || s.toLowerCase() === 'hosted public form') return 'Website Form';
-    if (s.toLowerCase() === 'manual') return 'Direct';
-    return s;
-  }
-  const tags: string[] = Array.isArray(item.tags) ? item.tags : [];
-  const sourceTag = tags.find((t: string) => t.toLowerCase().startsWith('source:'));
-  if (sourceTag) {
-    const raw = sourceTag.slice(7).trim();
-    if (!raw) return 'Direct';
-    if (raw.toLowerCase() === 'web_form' || raw.toLowerCase() === 'hosted_form') return 'Website Form';
-    return raw
-      .split(/[_\s-]+/)
-      .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-      .join(' ');
-  }
-  return 'Direct';
+  return resolveContactSource(item).canonical;
 }
 
 function getSourceBadgeClass(source: string): string {
   const s = source.toLowerCase();
   if (s.includes('google')) return 'border-blue-500/40 bg-blue-500/10 text-blue-300';
+  if (s.includes('twitter')) return 'border-sky-500/40 bg-sky-500/10 text-sky-300';
+  if (s.includes('whatsapp')) return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300';
+  if (s.includes('youtube')) return 'border-red-500/40 bg-red-500/10 text-red-300';
+  if (s.includes('linkedin')) return 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300';
   if (s.includes('insta') || s.includes('meta') || s.includes('fb') || s.includes('facebook')) return 'border-pink-500/40 bg-pink-500/10 text-pink-300';
   if (s.includes('web') || s.includes('form') || s.includes('public')) return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300';
   if (s.includes('referral') || s.includes('walk') || s.includes('direct')) return 'border-purple-500/40 bg-purple-500/10 text-purple-300';
@@ -51,7 +44,7 @@ function getSourceBadgeClass(source: string): string {
  */
 export function EnquiriesView({ mine = false }: { mine?: boolean }) {
   const {
-    contactsList, setContactsList, staffList, currentUser, currentOrg, authFetch,
+    contactsList, setContactsList, staffList, setStaffList, currentUser, currentOrg, authFetch,
     setShowBulkContactsModal, setCallDestination, callForwardTo, setCallMode, setShowCallModal,
     handleDeleteContact, deletingContactId,
   } = useConsole();
@@ -68,6 +61,24 @@ export function EnquiriesView({ mine = false }: { mine?: boolean }) {
   const [ownerFilter, setOwnerFilter] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await authFetch('/api/v1/users');
+        const data = await res.json();
+        if (!cancelled && res.ok && Array.isArray(data.objects)) setStaffList(data.objects);
+      } catch {
+        // The shared staff list remains available if this refresh is interrupted.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // authFetch is recreated with the console context; run this refresh once per view mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setStaffList]);
+
   function handleCopyPhone(id: string, phone?: string | null) {
     if (!phone) return;
     navigator.clipboard.writeText(phone);
@@ -77,24 +88,19 @@ export function EnquiriesView({ mine = false }: { mine?: boolean }) {
     }, 2000);
   }
 
-  const staff = useMemo(() => staffList.filter(member => member.status === 'active' && member.role !== 'viewer'), [staffList]);
+  const staff = useMemo(
+    () => filterStaffForDropdown(staffList).filter(member => member.receivesLeads === true),
+    [staffList]
+  );
   const staffName = (id?: string | null) => (id ? staffList.find(member => member.id === id)?.name || 'Staff member' : '');
 
-  const availableSources = useMemo(() => {
-    // Start with all standard sources so dropdown always shows full options (BUG-064 & BUG-065)
-    const set = new Set<string>(STANDARD_LEAD_SOURCES);
-    contactsList.forEach(item => {
-      const src = getContactSource(item);
-      if (src) set.add(src);
-    });
-    return Array.from(set);
-  }, [contactsList]);
+  const availableSources = useMemo(() => [...STANDARD_LEAD_SOURCES, 'Other'], []);
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
     return contactsList.filter(item => {
       if (mine && item.assignedToId !== currentUser?.id) return false;
-      if (sourceFilter && getContactSource(item).toLowerCase() !== sourceFilter.toLowerCase()) return false;
+      if (sourceFilter && resolveContactSource(item).canonical !== sourceFilter) return false;
       if (statusFilter && item.enquiryStatus !== statusFilter) return false;
       if (!mine && ownerFilter) {
         if (ownerFilter === 'me' ? item.assignedToId !== currentUser?.id : ownerFilter === 'unassigned' ? !!item.assignedToId : item.assignedToId !== ownerFilter) return false;
@@ -208,6 +214,7 @@ export function EnquiriesView({ mine = false }: { mine?: boolean }) {
               ) : visible.map(item => {
                 const busy = busyId === item.id;
                 const ownerName = item.assignedTo?.name || staffName(item.assignedToId);
+                const ownerIsEligible = !item.assignedToId || staff.some(member => member.id === item.assignedToId);
                 const nonSourceTags = (item.tags || []).filter((tag: string) => !tag.toLowerCase().startsWith('source:'));
                 const contactSource = getContactSource(item);
                 return (
@@ -283,12 +290,14 @@ export function EnquiriesView({ mine = false }: { mine?: boolean }) {
                       {isAdmin ? (
                         <select aria-label={`Assign ${item.name}`} disabled={busy} value={item.assignedToId || ''} onChange={e => quickUpdate(item, { assignedToId: e.target.value || null })} className={control}>
                           <option value="">Unassigned</option>
+                          {!ownerIsEligible && item.assignedToId && ownerName && (
+                            <option value={item.assignedToId} disabled>{ownerName} (current assignee)</option>
+                          )}
                           {staff.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
-                          {item.assignedToId && !staff.some(member => member.id === item.assignedToId) && <option value={item.assignedToId}>{ownerName || 'Former staff member'}</option>}
                         </select>
                       ) : item.assignedToId ? (
                         <span className="text-zinc-200">{item.assignedToId === currentUser?.id ? 'Me' : ownerName}</span>
-                      ) : canEdit ? (
+                      ) : canEdit && staff.some(member => member.id === currentUser?.id) ? (
                         <button type="button" disabled={busy} onClick={() => quickUpdate(item, { assignedToId: currentUser?.id })} className="rounded border border-emerald-500/30 bg-emerald-600/20 px-2 py-1 text-emerald-300 disabled:opacity-50">Assign to me</button>
                       ) : '—'}
                     </td>

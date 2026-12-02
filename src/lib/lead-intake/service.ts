@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { db } from '@/lib/db';
 import { decryptData } from '@/lib/crypto';
+import { DuplicateTripEnquiryError, findCustomerContacts, findDuplicateTripEnquiry } from '@/lib/enquiry-duplicates';
 import { enquirySchema, normalizeGoogle, normalizeMeta, type Enquiry } from './normalize';
 
 export type ConnectionSecrets = { webhookSecret: string; appSecret?: string; pageAccessToken?: string; pageId?: string; graphVersion?: string };
@@ -15,7 +16,7 @@ export async function lockAgency(tx: Prisma.TransactionClient, organizationId: s
 
 export async function pickAssignee(tx: Prisma.TransactionClient, organizationId: string) {
   const member = await tx.membership.findFirst({
-    where: { organizationId, receivesLeads: true, availableForLeads: true, role: { in: ['owner', 'admin', 'operator', 'sales'] }, user: { status: 'active' } },
+    where: { organizationId, receivesLeads: true, role: { in: ['owner', 'admin', 'operator', 'sales'] }, user: { status: 'active' } },
     orderBy: [{ lastLeadAssignedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
   });
   if (!member) return null;
@@ -28,10 +29,15 @@ export async function pickAssignee(tx: Prisma.TransactionClient, organizationId:
 export async function createEnquiry(tx: Prisma.TransactionClient, organizationId: string, source: string, input: Enquiry, receivedAt = new Date()) {
   // The organization lock serializes matching and assignment across all app instances.
   await lockAgency(tx, organizationId);
-  const phoneMatch = input.phone ? await tx.contact.findUnique({ where: { organizationId_phone: { organizationId, phone: input.phone } } }) : null;
-  const emailMatches = input.email ? await tx.contact.findMany({ where: { organizationId, email: { equals: input.email, mode: 'insensitive' } }, take: 2 }) : [];
+  const matchingContacts = await findCustomerContacts(tx, organizationId, { phone: input.phone, email: input.email });
+  const phoneMatch = matchingContacts.find(contact => contact.phone === input.phone) || null;
+  const emailMatches = input.email
+    ? matchingContacts.filter(contact => contact.email?.toLowerCase() === input.email?.toLowerCase())
+    : [];
   const ambiguous = emailMatches.length > 1 || (!!phoneMatch && emailMatches.some(c => c.id !== phoneMatch.id));
   let contact = phoneMatch || (!ambiguous ? emailMatches[0] : null);
+  const duplicate = await findDuplicateTripEnquiry(tx, organizationId, matchingContacts, input);
+  if (duplicate) throw new DuplicateTripEnquiryError(duplicate);
   const repeat = contact ? await tx.lead.count({ where: { organizationId, contactId: contact.id } }) > 0 : false;
   const { destination, numberOfAdults, preferredTravelMonth, tourType, numberOfChildren, specialRequirements, city } = input;
   // A returning customer stays with the team member who already owns the enquiry, even if a
@@ -55,7 +61,7 @@ export async function createEnquiry(tx: Prisma.TransactionClient, organizationId
   return tx.lead.create({ data: {
     ...fields, organizationId, source, title: title || `${name} — ${destination || 'Travel enquiry'}`,
     destination: destination || undefined,
-    headcountAdults: numberOfAdults ?? (fields as any).headcountAdults ?? 2,
+    headcountAdults: numberOfAdults ?? 2,
     contactId: contact?.id, customerEmail: email || contact?.email, itinerary: '', status: 'draft', createdAt: receivedAt,
     headcountChildren: numberOfChildren ?? 0,
     specialRequests: specialRequirements,
@@ -112,6 +118,12 @@ export async function processSubmission(id: string) {
     }, { timeout: 15_000 });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Import failed';
+    if (error instanceof DuplicateTripEnquiryError) {
+      await db.leadSubmission.updateMany({ where: { id, status: 'processing', claimToken }, data: {
+        status: 'ignored', error: message, leadId: error.duplicate.leadId,
+      } });
+      return;
+    }
     await db.leadSubmission.updateMany({ where: { id, claimToken }, data: {
       status: 'failed', error: message.slice(0, 1000), nextAttemptAt: new Date(Date.now() + Math.min(60, 2 ** submission.attempts) * 60_000),
     } });

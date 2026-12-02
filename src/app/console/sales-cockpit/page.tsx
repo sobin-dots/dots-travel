@@ -24,6 +24,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { useConsole } from '@/context/ConsoleContext';
+import { filterStaffForDropdown, normalizeLeadSource } from '@/lib/enquiry-fields';
 
 export default function SalesDashboardPage() {
   const {
@@ -88,10 +89,7 @@ export default function SalesDashboardPage() {
       if (srcTag) {
         const val = srcTag.slice(7).trim();
         if (val) {
-          return val
-            .split(/[_\s-]+/)
-            .map((w: string) => w.charAt(0).toUpperCase() + w.slice(1))
-            .join(' ');
+          return normalizeLeadSource(val).canonical;
         }
       }
     }
@@ -473,7 +471,7 @@ export default function SalesDashboardPage() {
                 className="bg-transparent text-xs text-zinc-200 focus:outline-none cursor-pointer"
               >
                 <option value="all" className="bg-zinc-900 text-white">Agency-wide (All Staff)</option>
-                {staffList?.map((s) => (
+                {filterStaffForDropdown(staffList).map((s) => (
                   <option key={s.id} value={s.id} className="bg-zinc-900 text-white">
                     {s.name || s.email} ({s.role || 'Sales'})
                   </option>

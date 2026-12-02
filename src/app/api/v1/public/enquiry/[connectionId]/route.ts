@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { db } from '@/lib/db';
 import { connectionSecrets, createEnquiry, lockAgency } from '@/lib/lead-intake/service';
+import { DuplicateTripEnquiryError } from '@/lib/enquiry-duplicates';
 import { equalSecret } from '@/lib/lead-intake/normalize';
 import { ContactTravelFieldsSchema } from '@/lib/contact-fields';
 import { normalizeAndValidatePhone } from '@/lib/phone-validation';
@@ -225,7 +226,13 @@ export async function POST(
       message: 'Thank you! Your travel enquiry has been received. Our consultant will contact you shortly.',
       leadId: result.id,
     }, { status: 201 });
-  } catch (err: any) {
+  } catch (err) {
+    if (err instanceof DuplicateTripEnquiryError) {
+      return NextResponse.json({
+        error: 'An enquiry for this customer, destination, and travel month has already been submitted.',
+        code: 'duplicate_enquiry',
+      }, { status: 409 });
+    }
     console.error('Public form submission error:', err);
     return NextResponse.json(
       { error: 'An unexpected error occurred while processing your enquiry. Please try again.' },

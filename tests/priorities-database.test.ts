@@ -7,7 +7,8 @@ import { signAccessToken } from '@/lib/auth-tokens';
 import { reserveInboundCall, releaseCallAgent, inboundFinalStatus, callRoutingState, retryInboundCall, recordInboundAnswer } from '@/lib/telephony/agent-routing';
 import { computeV3Signature } from '@/lib/telephony/webhook-validator';
 import { GET as getCallDetail } from '@/app/api/v1/calls/[id]/route';
-import { GET as listCalls } from '@/app/api/v1/calls/route';
+import { GET as listCalls, POST as placeCall } from '@/app/api/v1/calls/route';
+import { PlivoProvider } from '@/lib/telephony/plivo/client';
 import { POST as generate, GET as listOptions } from '@/app/api/v1/leads/[id]/options/route';
 import { PATCH as changeOption } from '@/app/api/v1/leads/[id]/options/[optionId]/route';
 import { GET as download } from '@/app/api/v1/leads/[id]/export/route';
@@ -37,10 +38,14 @@ suite('Itinerary alternatives, exports and inbound call routing', () => {
   let organizationId: string; let ownerId: string; let users: string[]; let token: string; let lead: any;
   const webhookToken = 'signed-priority-test-token';
   const request = (path: string, body?: object, method = 'POST', auth = token) => new NextRequest(`http://localhost/api/v1/${path}`, { method: body ? method : 'GET', headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
-  const signed = (route: string, body: Record<string, string>, attempt?: number) => {
-    const url = `http://localhost/api/v1/webhooks/voice/${route}?orgId=${organizationId}${attempt === undefined ? '' : `&attempt=${attempt}`}`; const nonce = randomUUID();
+  const signedUrl = (url: string, body: Record<string, string>) => {
+    const nonce = randomUUID();
     return new NextRequest(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Plivo-Signature-V3-Nonce': nonce, 'X-Plivo-Signature-V3': computeV3Signature('POST', url, nonce, webhookToken, body) }, body: new URLSearchParams(body) });
   };
+  const signed = (route: string, body: Record<string, string>, attempt?: number) => signedUrl(
+    `http://localhost/api/v1/webhooks/voice/${route}?orgId=${organizationId}${attempt === undefined ? '' : `&attempt=${attempt}`}`,
+    body,
+  );
   const context = () => ({ params: Promise.resolve({ id: lead.id }) });
   const reserve = (callUuid = randomUUID()) => reserveInboundCall({ organizationId, callUuid, from: '+919876543210', to: '+911234567890' });
   const assignContact = async (userId = users[1], phone = '+919876543210') => {
@@ -161,6 +166,86 @@ suite('Itinerary alternatives, exports and inbound call routing', () => {
     expect(call.status).toBe('ringing'); expect(call.answeredAt).toBeNull();
     expect(inboundFinalStatus(call)).toBe('missed');
     await db.call.update({ where: { id: call.id }, data: { endedAt: new Date(), status: 'missed' } }); await releaseCallAgent(call);
+  });
+  it('dials staff first and only the customer on the outbound mobile bridge answer', async () => {
+    const callerId = '+12025550100';
+    const staff = '+12025550101';
+    const customer = '+12025550102';
+    const number = await db.phoneNumber.create({
+      data: { organizationId, e164: callerId, countryIso: 'US', numberType: 'local', status: 'active' },
+    });
+    const encrypted = encryptData(JSON.stringify({ authId: 'test-auth', authToken: webhookToken }));
+    await db.tenantIntegration.create({
+      data: { organizationId, provider: 'plivo', category: 'telephony', credentialsEncrypted: encrypted.ciphertext, encIv: encrypted.iv, encAuthTag: encrypted.authTag },
+    });
+    const callUuid = randomUUID();
+    const createCall = vi.spyOn(PlivoProvider.prototype, 'createCall').mockResolvedValue({ callUuid, apiId: 'test', message: 'Call initiated' });
+
+    const response = await placeCall(request('calls', { phoneNumberId: number.id, mode: 'bridge', to: customer, forwardTo: '+1 (202) 555-0101' }));
+    expect(response.status).toBe(201);
+    expect(createCall).toHaveBeenCalledOnce();
+    const firstLeg = createCall.mock.calls[0][0];
+    expect(firstLeg.to).toBe(staff);
+
+    const callback = await answer(signedUrl(firstLeg.answerUrl, { CallUUID: callUuid, From: callerId, To: staff, Direction: 'outbound' }));
+    expect(callback.status).toBe(200);
+    const xml = await callback.text();
+    expect(xml).toContain(`<Number>${customer}</Number>`);
+    expect(xml).not.toContain(`<Number>${staff}</Number>`);
+    expect(await db.call.findUnique({ where: { plivoCallUuid: callUuid } })).toMatchObject({
+      requestedMode: 'bridge', to: customer, status: 'in-progress', answeredAt: expect.any(Date),
+    });
+  });
+  it('rejects a mobile bridge with the same staff and customer number before calling Plivo', async () => {
+    const createCall = vi.spyOn(PlivoProvider.prototype, 'createCall');
+    const response = await placeCall(request('calls', {
+      phoneNumberId: randomUUID(), mode: 'bridge', to: '+12025550101', forwardTo: '+1 (202) 555-0101',
+    }));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain('different from the customer number');
+    expect(createCall).not.toHaveBeenCalled();
+  });
+  it.each(['', '+12025550101'])('hangs up an outbound mobile bridge callback without a distinct customer (%s)', async connectTo => {
+    const staff = '+12025550101';
+    const url = new URL(`http://localhost/api/v1/webhooks/voice/answer?orgId=${organizationId}&mode=bridge`);
+    url.searchParams.set('forwardTo', staff);
+    if (connectTo) url.searchParams.set('connectTo', connectTo);
+    const response = await answer(signedUrl(url.href, { CallUUID: randomUUID(), To: staff, Direction: 'outbound' }));
+    expect(response.status).toBe(200);
+    const xml = await response.text();
+    expect(xml).toContain('<Hangup');
+    expect(xml).not.toContain('<Dial');
+  });
+  it('returns promptly when the organization lock is held and lets the fallback reserve the call', async () => {
+    const callUuid = randomUUID();
+    const params = { CallUUID: callUuid, From: '+919876543210', To: '+911234567890', Direction: 'inbound' };
+    let signalLockAcquired!: () => void;
+    let releaseLock!: () => void;
+    const lockAcquired = new Promise<void>(resolve => { signalLockAcquired = resolve; });
+    const lockReleased = new Promise<void>(resolve => { releaseLock = resolve; });
+    const blockingTransaction = db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${organizationId} FOR NO KEY UPDATE`;
+      signalLockAcquired();
+      await lockReleased;
+    });
+    try {
+      await Promise.race([lockAcquired, blockingTransaction]);
+      const response = await answer(signed('answer', params));
+      expect(response.status).toBe(503);
+      expect(await db.call.findUnique({ where: { plivoCallUuid: callUuid } })).toBeNull();
+      expect(await db.membership.count({ where: { organizationId, voiceBusy: true } })).toBe(0);
+    } finally {
+      releaseLock();
+      await blockingTransaction;
+    }
+
+    const response = await fallback(signed('fallback', params));
+    expect(response.status).toBe(200);
+    const call = await db.call.findUniqueOrThrow({ where: { plivoCallUuid: callUuid } });
+    expect(users.slice(1)).toContain(call.assignedToId);
+    expect(await response.text()).toContain(`sip:${call.assignedToId}@phone.plivo.com`);
+    expect(await db.webhookEvent.findFirst({ where: { dedupeKey: `${callUuid}_answer` } }))
+      .toMatchObject({ status: 'processed' });
   });
   it('rings the contact owner before round robin even if they opted out of new leads', async () => {
     await assignContact();

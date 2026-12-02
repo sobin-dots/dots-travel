@@ -25,6 +25,8 @@ export default function ConsoleOverviewPage() {
     setShowBuyModal,
     handleSearchNumbers,
   } = useConsole();
+  const role = currentOrg?.role?.toLowerCase();
+  const hideBilledSpend = !role || role === 'sales' || role === 'operator';
 
   const billedSpend = calls.reduce(
     (acc, c) => acc + Number(c.billDurationSeconds || 0) * 0.0002,
@@ -40,8 +42,8 @@ export default function ConsoleOverviewPage() {
         </p>
       </div>
 
-      {/* KPI Cards: 1 col on mobile, 2 cols on tablets, 4 cols on desktop */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+      {/* KPI Cards: 1 col on mobile, 2 cols on tablets, 3 or 4 cols on desktop */}
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${hideBilledSpend ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} gap-3.5 sm:gap-4`}>
         <div className="bg-zinc-900/40 border border-zinc-800/80 rounded-xl p-4 sm:p-5">
           <div className="text-xs text-zinc-400 font-medium">Total Calls</div>
           <div className="text-2xl sm:text-3xl font-bold text-white mt-1">{calls.length}</div>
@@ -62,15 +64,17 @@ export default function ConsoleOverviewPage() {
           <div className="text-[11px] text-zinc-400 mt-2">Provisioned via Plivo API</div>
         </div>
 
-        <div className="bg-zinc-900/40 border border-zinc-800/80 rounded-xl p-4 sm:p-5">
-          <div className="text-xs text-zinc-400 font-medium">Billed Telephony Spend</div>
-          <div className="text-2xl sm:text-3xl font-bold text-white mt-1">
-            ${billedSpend.toFixed(3)}
+        {!hideBilledSpend && (
+          <div className="bg-zinc-900/40 border border-zinc-800/80 rounded-xl p-4 sm:p-5">
+            <div className="text-xs text-zinc-400 font-medium">Billed Telephony Spend</div>
+            <div className="text-2xl sm:text-3xl font-bold text-white mt-1">
+              ${billedSpend.toFixed(3)}
+            </div>
+            <div className="text-[11px] text-amber-400 mt-2 flex items-center gap-1">
+              <DollarSign className="w-3 h-3 shrink-0" /> Exact 60/60 US billing
+            </div>
           </div>
-          <div className="text-[11px] text-amber-400 mt-2 flex items-center gap-1">
-            <DollarSign className="w-3 h-3 shrink-0" /> Exact 60/60 US billing
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Quick Actions */}

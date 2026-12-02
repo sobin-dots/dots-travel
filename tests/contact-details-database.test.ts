@@ -86,6 +86,33 @@ suite('Complete contact travel details and access controls', () => {
     const response = await bulk(req({ contacts: parsed.validRows }, ownerToken, 'contacts/bulk')); expect(response.status).toBe(200);
     expect(await db.contact.findFirst({ where: { organizationId, phone: '+918765432109' } })).toMatchObject({ preferredTravelMonth: '2027-05', tourType: 'Custom tour', numberOfChildren: 0, specialRequirements: 'Vegetarian meals', city: 'Kochi' });
   });
+  it('skips duplicate customer trips in bulk uploads but imports a distinct trip for the same customer', async () => {
+    const first = enquirySchema.parse({
+      ...details, phone: '+919876543210', destination: 'Japan', preferredTravelMonth: '2027-04',
+      submissionId: 'bulk-existing', formId: 'trip', formName: 'Travel form',
+    });
+    await db.$transaction(tx => createEnquiry(tx, organizationId, 'website', first));
+
+    const duplicateResponse = await bulk(req({
+      contacts: [{
+        name: details.name, phone: details.phone, email: details.email,
+        destination: ' JAPAN ', preferredTravelMonth: '04/2027',
+      }],
+    }, ownerToken, 'contacts/bulk'));
+    expect(duplicateResponse.status).toBe(200);
+    expect(await duplicateResponse.json()).toMatchObject({ importedCount: 0, skippedCount: 1 });
+
+    const differentTripResponse = await bulk(req({
+      contacts: [{
+        name: details.name, phone: details.phone, email: details.email,
+        destination: 'Thailand', preferredTravelMonth: '2027-04',
+      }],
+    }, ownerToken, 'contacts/bulk'));
+    expect(differentTripResponse.status).toBe(200);
+    expect(await differentTripResponse.json()).toMatchObject({ importedCount: 1, skippedCount: 0 });
+    expect(await db.contact.count({ where: { organizationId } })).toBe(1);
+    expect(await db.lead.count({ where: { organizationId } })).toBe(2);
+  });
   it('retains canonical form preferences on a new contact without overwriting an existing contact on repeat enquiries', async () => {
     const input = enquirySchema.parse({ ...details, phone: '+919876543210', submissionId: 'first', formId: 'trip', formName: 'Travel form' });
     const lead = await db.$transaction(tx => createEnquiry(tx, organizationId, 'website', input));

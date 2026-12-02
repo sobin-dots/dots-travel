@@ -6,6 +6,12 @@
 
 import { ContactTravelFieldsSchema, type ContactTravelFields } from './contact-fields';
 import { normalizeAndValidatePhone } from './phone-validation';
+import {
+  normalizeLeadSource,
+  normalizeTourType,
+  sanitizeCsvText,
+  type CanonicalLeadSource,
+} from './enquiry-fields';
 
 export interface ParsedContactRow extends Partial<ContactTravelFields> {
   rowIndex: number;
@@ -14,12 +20,15 @@ export interface ParsedContactRow extends Partial<ContactTravelFields> {
   rawEmail: string;
   rawCompany: string;
   rawNotes: string;
+  rawSource?: string;
   name: string;
   phone: string; // Normalized E.164
   email?: string;
   company?: string;
   notes?: string;
   source?: string;
+  normalizedSourceCategory?: CanonicalLeadSource;
+  sourceAutoCorrected?: boolean;
   campaign?: string;
   isValid: boolean;
   error?: string;
@@ -51,7 +60,7 @@ export function parseCSVText(csvContent: string): string[][] {
   if (!csvContent) return [];
 
   // Remove UTF-8 Byte Order Mark (BOM) if present
-  let text = csvContent.replace(/^\uFEFF/, '');
+  const text = csvContent.replace(/^\uFEFF/, '');
 
   const rows: string[][] = [];
   let currentRow: string[] = [];
@@ -154,9 +163,11 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
   const emailIdx = findColumnIndex(rawHeaders, ['email', 'emailaddress', 'mail']);
   const companyIdx = findColumnIndex(rawHeaders, ['company', 'organization', 'agency', 'business', 'corp']);
   const notesIdx = findColumnIndex(rawHeaders, ['notes', 'remarks', 'comment', 'comments', 'description']);
+  const destinationIdx = findColumnIndex(rawHeaders, ['destination', 'traveldestination', 'destinationcity']);
   const monthIdx = findColumnIndex(rawHeaders, ['preferredtravelmonth', 'preferredmonthoftravel', 'travelmonth']);
   const tourIdx = findColumnIndex(rawHeaders, ['tourtype', 'typeoftour']);
-  const childrenIdx = findColumnIndex(rawHeaders, ['numberofchildren', 'children', 'childrencount']);
+  const adultsIdx = findColumnIndex(rawHeaders, ['numberofadults', 'adults', 'adultscount', 'noofadults']);
+  const childrenIdx = findColumnIndex(rawHeaders, ['numberofchildren', 'children', 'childrencount', 'noofchildren']);
   const requirementsIdx = findColumnIndex(rawHeaders, ['specialrequirements', 'specialrequests']);
   const cityIdx = findColumnIndex(rawHeaders, ['city', 'cityofresidence']);
   const sourceIdx = findColumnIndex(rawHeaders, ['source', 'platform', 'leadsource', 'channel', 'origin']);
@@ -170,19 +181,29 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
       return;
     }
 
-    const rawName = nameIdx !== -1 && row[nameIdx] ? row[nameIdx].trim() : '';
+    const rawName = nameIdx !== -1 && row[nameIdx] ? sanitizeCsvText(row[nameIdx], 100) : '';
     const rawPhone = phoneIdx !== -1 && row[phoneIdx] ? row[phoneIdx].trim() : '';
-    const rawEmail = emailIdx !== -1 && row[emailIdx] ? row[emailIdx].trim() : '';
-    const rawCompany = companyIdx !== -1 && row[companyIdx] ? row[companyIdx].trim() : '';
-    const rawNotes = notesIdx !== -1 && row[notesIdx] ? row[notesIdx].trim() : '';
+    const rawEmail = emailIdx !== -1 && row[emailIdx] ? row[emailIdx].trim().toLowerCase() : '';
+    const rawCompany = companyIdx !== -1 && row[companyIdx] ? sanitizeCsvText(row[companyIdx], 100) : '';
+    const rawNotes = notesIdx !== -1 && row[notesIdx] ? sanitizeCsvText(row[notesIdx], 500) : '';
 
     const normalizedPhone = normalizePhoneNumber(rawPhone, defaultCountryCode);
     const cell = (column: number) => column < 0 ? undefined : row[column]?.trim() || '';
     const rawSource = cell(sourceIdx) || '';
-    const rawCampaign = cell(campaignIdx) || '';
+    const normalizedSource = normalizeLeadSource(rawSource);
+    const rawCampaign = sanitizeCsvText(cell(campaignIdx) || '', 100);
+    const adults = cell(adultsIdx);
     const children = cell(childrenIdx);
-    const travel = ContactTravelFieldsSchema.safeParse({ preferredTravelMonth: cell(monthIdx), tourType: cell(tourIdx),
-      numberOfChildren: children == null ? undefined : children === '' ? null : Number(children), specialRequirements: cell(requirementsIdx), city: cell(cityIdx) });
+    const rawTourType = cell(tourIdx);
+    const travel = ContactTravelFieldsSchema.safeParse({
+      destination: sanitizeCsvText(cell(destinationIdx), 150) || undefined,
+      preferredTravelMonth: cell(monthIdx),
+      tourType: normalizeTourType(rawTourType) ?? undefined,
+      numberOfAdults: adults == null ? undefined : adults === '' ? null : Number(adults),
+      numberOfChildren: children == null ? undefined : children === '' ? null : Number(children),
+      specialRequirements: sanitizeCsvText(cell(requirementsIdx), 5000) || undefined,
+      city: sanitizeCsvText(cell(cityIdx), 100) || undefined,
+    });
 
     let isValid = true;
     let error: string | undefined = undefined;
@@ -190,6 +211,9 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
     if (!rawName || rawName.length < 2) {
       isValid = false;
       error = 'Name must be at least 2 characters';
+    } else if (!/[a-zA-Z]/.test(rawName)) {
+      isValid = false;
+      error = 'Name must contain letters';
     } else if (!rawPhone) {
       isValid = false;
       error = 'Phone number is required';
@@ -199,6 +223,9 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
     } else if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
       isValid = false;
       error = `Invalid email address: "${rawEmail}"`;
+    } else if (rawSource.length > 50) {
+      isValid = false;
+      error = 'Source must be 50 characters or fewer';
     } else if (!travel.success) {
       isValid = false;
       error = travel.error.issues[0]?.message || 'Invalid travel preferences';
@@ -211,12 +238,15 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
       rawEmail,
       rawCompany,
       rawNotes,
+      rawSource: rawSource || undefined,
       name: rawName,
       phone: normalizedPhone || rawPhone,
       email: rawEmail || undefined,
       company: rawCompany || undefined,
       notes: rawNotes || undefined,
-      source: rawSource || undefined,
+      source: rawSource ? normalizedSource.displayLabel : undefined,
+      normalizedSourceCategory: rawSource ? normalizedSource.canonical : 'Direct',
+      sourceAutoCorrected: rawSource ? normalizedSource.wasCorrected : false,
       campaign: rawCampaign || undefined,
       ...(travel.success ? travel.data : {}),
       isValid,
@@ -241,11 +271,11 @@ export function parseContactsCSV(csvText: string, defaultCountryCode = '+91'): C
  */
 export function getSampleContactsCSV(): string {
   return [
-    'Name,Phone,Email,Source,Campaign,Company,Notes,Preferred month of travel,Tour type,Number of children,Special requirements,City',
-    'Aarav Sharma,+919876543210,aarav.sharma@example.com,Instagram,Summer Holiday 2027,Sharma Tours,Maldives enquiry,2027-04,Family,2,Vegetarian meals,Chennai',
-    'Priya Patel,9823456789,priya.patel@outlook.com,Facebook,Honeymoon Special,Patel & Co,Singapore enquiry,2027-05,Honeymoon,0,Private transfers,Ahmedabad',
-    'Vikram Malhotra,+919123456780,,YouTube,Europe Group Tours,Malhotra Enterprises,Family holiday,2027-01,Family,1,Accessible room,Delhi',
-    'Sneha Menon,09447123456,sneha.menon@gmail.com,LinkedIn,Corporate Getaway,,Boutique hotels,,Solo,0,,Kochi',
+    'Name,Phone,Email,Company,Notes,Destination,Preferred month of travel,Tour type,Number of children,Special requirements,City,Source,Campaign',
+    'Aarav Sharma,+919876543210,aarav.sharma@example.com,Sharma Tours,Maldives enquiry,Maldives,2027-04,Family,2,Vegetarian meals,Chennai,Instagram,Summer Holiday 2027',
+    'Priya Patel,9823456789,priya.patel@outlook.com,Patel & Co,Singapore enquiry,Singapore,2027-05,Honeymoon,0,Private transfers,Ahmedabad,Facebook,Honeymoon Special',
+    'Vikram Malhotra,+919123456780,,Malhotra Enterprises,Family holiday,Switzerland,2027-01,Family,1,Accessible room,Delhi,YouTube,Europe Group Tours',
+    'Sneha Menon,09447123456,sneha.menon@gmail.com,,Boutique hotels,Malaysia,,Solo,0,,Kochi,LinkedIn,Corporate Getaway',
   ].join('\r\n');
 }
 

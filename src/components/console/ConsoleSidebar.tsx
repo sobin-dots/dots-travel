@@ -42,7 +42,8 @@ export function ConsoleSidebar() {
     currentUser,
   } = useConsole();
 
-  const isSales = currentOrg?.role?.toLowerCase() === 'sales';
+  const role = currentOrg?.role?.toLowerCase();
+  const isSalesStaff = !role || role === 'sales' || role === 'operator';
 
   const navItems = [
     { href: '/console', label: 'Overview', icon: Activity, exact: true },
@@ -57,15 +58,15 @@ export function ConsoleSidebar() {
     },
     { href: '/console/leads', label: 'Leads & Itineraries', icon: Compass, count: leadsList.length },
     // { href: '/console/enquiries', label: 'Lead Inbox', icon: Inbox },
-    ...(!isSales ? [{ href: '/console/suppliers', label: 'Suppliers', icon: Building2, count: suppliersList.length }] : []),
-    ...(!isSales ? [{ href: '/console/contacts', label: 'Enquiries', icon: BookUser, count: contactsList.length }] : []),
+    ...(!isSalesStaff ? [{ href: '/console/suppliers', label: 'Suppliers', icon: Building2, count: suppliersList.length }] : []),
+    ...(!isSalesStaff ? [{ href: '/console/contacts', label: 'Enquiries', icon: BookUser, count: contactsList.length }] : []),
     ...(currentOrg?.role && currentOrg.role !== 'viewer'
       ? [{ href: '/console/assigned-to-me', label: 'Assigned to me', icon: UserCheck, count: contactsList.filter((c) => c.assignedToId === currentUser?.id).length }]
       : []),
     { href: '/console/notifications', label: 'Notifications', icon: Bell },
-    ...(!isSales ? [{ href: '/console/users', label: 'Staff Team', icon: Users, count: staffList.length }] : []),
+    ...(!isSalesStaff ? [{ href: '/console/users', label: 'Staff Team', icon: Users, count: staffList.length }] : []),
     { href: '/console/recordings', label: 'Recordings', icon: Mic, count: recordings.length },
-    ...(!isSales
+    ...(!isSalesStaff
       ? [
           {
             href: '/console/settings',

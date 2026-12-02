@@ -29,7 +29,7 @@ export function dialAttemptUrl(url: string, attempt: number) {
 }
 
 function availableAgentWhere(organizationId: string): Prisma.MembershipWhereInput {
-  return { organizationId, availableForLeads: true, voiceBusy: false,
+  return { organizationId, receivesLeads: true, voiceBusy: false,
     voiceEndpoint: { not: Prisma.DbNull }, voicePresenceAt: { gte: new Date(Date.now() - 60_000) },
     user: { status: 'active' }, role: { in: ['owner', 'admin', 'operator', 'sales'] } };
 }
@@ -67,9 +67,6 @@ async function pickNextCallAgent(
     { lastCallAssignedAt: { sort: 'asc', nulls: 'first' } },
     { id: 'asc' },
   ];
-  const enrolled = await tx.membership.findFirst({ where: { ...baseWhere, receivesLeads: true }, orderBy });
-  if (enrolled) return enrolled;
-  // All active available call-capable roles (including owner/admin) can pick up calls when enrolled staff are unavailable.
   return tx.membership.findFirst({ where: baseWhere, orderBy });
 }
 
@@ -93,10 +90,22 @@ function isRetryableLockError(error: unknown): boolean {
   return code === 'P2034' || /deadlock detected|40P01|40001/i.test(message);
 }
 
+export class InboundRoutingTimeoutError extends Error {}
+
+function isRoutingTimeout(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  return error.code === 'P2024' || error.code === 'P2028' ||
+    (error.code === 'P2010' && ['55P03', '57014'].includes(String(error.meta?.code)));
+}
+
 export async function reserveInboundCall(input: { organizationId: string; callUuid: string; from: string; to: string; phoneNumberId?: string; forwarded?: boolean }) {
+  const deadline = performance.now() + 3000;
   for (let attempt = 0; attempt < 2; attempt++) {
+    const remainingMs = Math.floor(deadline - performance.now());
+    if (remainingMs <= 500) throw new InboundRoutingTimeoutError('Inbound routing deadline elapsed');
     try {
       return await db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT set_config('lock_timeout', '750ms', true), set_config('statement_timeout', '1500ms', true)`;
         await lockAgency(tx, input.organizationId);
         const existing = await tx.call.findUnique({ where: { plivoCallUuid: input.callUuid } });
         if (existing) {
@@ -122,9 +131,12 @@ export async function reserveInboundCall(input: { organizationId: string; callUu
           agentOutcome: sipUri || input.forwarded ? 'ringing' : 'missed', requestedParams: { routedSip: sipUri, responsibleUserId, attemptedUserIds, dialAttempt: 0, routingReason, initialRoutingReason: routingReason,
             route: input.forwarded ? 'forwarded' : owner ? 'assigned_contact' : sipUri ? 'round_robin' : 'no_available_agent' }, recordingEnabled: true, transcriptionEnabled: true } });
         return { call, sipUri };
-      }, { timeout: 15_000 });
+      }, { maxWait: 500, timeout: remainingMs - 500 });
     } catch (error) {
       if (attempt === 0 && isRetryableLockError(error)) continue;
+      if (isRoutingTimeout(error) || isRetryableLockError(error)) {
+        throw new InboundRoutingTimeoutError('Unable to reserve an inbound call within the routing budget', { cause: error });
+      }
       throw error;
     }
   }

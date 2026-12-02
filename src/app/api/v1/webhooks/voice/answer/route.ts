@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { processIncomingWebhook, resolveRequestBaseUrl } from '@/lib/webhook-helper';
 import { PlivoXmlBuilder } from '@/lib/telephony/xml/builder';
-import { callRoutingState, dialAttemptUrl, reserveInboundCall } from '@/lib/telephony/agent-routing';
+import { callRoutingState, dialAttemptUrl, InboundRoutingTimeoutError, reserveInboundCall } from '@/lib/telephony/agent-routing';
+import { normalizeDialablePhone } from '@/lib/telephony/call-callback';
 import {
   resolveTenantPlivoIntegration,
   resolveOrgWebhookUrls,
@@ -10,20 +11,45 @@ import {
 
 export const runtime = 'nodejs';
 
+type AnswerTiming = { callUuid?: string; webhookMs?: number; lookupMs?: number; routingMs?: number };
+
 export async function handleAnswer(req: NextRequest) {
+  const startedAt = performance.now();
+  const timing: AnswerTiming = {};
+  let status = 500;
+  try {
+    const response = await buildAnswer(req, timing);
+    status = response.status;
+    return response;
+  } catch (error) {
+    if (!(error instanceof InboundRoutingTimeoutError)) throw error;
+    status = 503;
+    return NextResponse.json({ error: 'Inbound call routing is temporarily busy' }, { status });
+  } finally {
+    const totalMs = Math.round(performance.now() - startedAt);
+    if (totalMs >= 1000 || status >= 500) {
+      console.warn('[Plivo Answer] Slow or failed response', { ...timing, totalMs, status });
+    }
+  }
+}
+
+async function buildAnswer(req: NextRequest, timing: AnswerTiming) {
+  const webhookStartedAt = performance.now();
   const result = await processIncomingWebhook(req, 'voice', (p) => {
     return `${p.CallUUID || p.call_uuid || 'unknown'}_answer`;
   });
+  timing.webhookMs = Math.round(performance.now() - webhookStartedAt);
 
   if (!result.valid) return result.errorResponse!;
 
   const { params, isDuplicate, webhookEventId } = result;
   const callUuid = params.CallUUID || params.call_uuid;
+  timing.callUuid = typeof callUuid === 'string' ? callUuid : undefined;
+  const lookupStartedAt = performance.now();
 
   const urlObj = new URL(req.url);
   const mode = urlObj.searchParams.get('mode') || params.mode || 'default';
   const forwardTo = urlObj.searchParams.get('forwardTo') || params.forwardTo;
-  const connectTo = urlObj.searchParams.get('connectTo') || params.connectTo;
 
   const requestBase = resolveRequestBaseUrl(req, urlObj.host);
 
@@ -34,46 +60,41 @@ export async function handleAnswer(req: NextRequest) {
   const customCallerIdHeader = params['X-PH-callerId'] || params['x-ph-callerid'];
 
   // Resolve tenant Plivo integration strictly from the database (Settings -> Platform & BYOK)
-  const tenantPlivo = await resolveTenantPlivoIntegration({
-    organizationId: queryOrgId,
-    parentAuthId,
-    phoneNumber: customCallerIdHeader || destinationNumber,
-  });
+  const scopedIntegration = result.scopedPlivoIntegration;
+  const tenantPlivo = scopedIntegration?.credentials.authId && scopedIntegration.credentials.authToken
+    ? { organizationId: scopedIntegration.organizationId, integration: scopedIntegration }
+    : await resolveTenantPlivoIntegration({
+        organizationId: queryOrgId,
+        parentAuthId,
+        phoneNumber: customCallerIdHeader || destinationNumber,
+      });
 
-  let resolvedOrg: any = null;
-  let phoneRecord: any = null;
-
-  if (tenantPlivo?.organizationId) {
-    resolvedOrg = await db.organization.findUnique({
-      where: { id: tenantPlivo.organizationId },
-    });
-  }
-
-  if (!resolvedOrg && queryOrgId) {
-    resolvedOrg = await db.organization.findFirst({
+  let resolvedOrgId = tenantPlivo?.organizationId;
+  if (!resolvedOrgId && queryOrgId) {
+    const org = await db.organization.findFirst({
       where: { OR: [{ id: queryOrgId }, { slug: queryOrgId }] },
+      select: { id: true },
     });
+    resolvedOrgId = org?.id;
   }
 
   const lookupNumber = customCallerIdHeader || destinationNumber;
-  if (lookupNumber) {
-    const cleanNumber = String(lookupNumber).replace(/\D/g, '');
-    phoneRecord = await db.phoneNumber.findFirst({
+  const cleanNumber = String(lookupNumber || '').replace(/\D/g, '');
+  const phoneRecord = lookupNumber
+    ? await db.phoneNumber.findFirst({
       where: {
-        ...(resolvedOrg?.id ? { organizationId: resolvedOrg.id } : {}),
+        organizationId: resolvedOrgId,
         OR: [
           { e164: lookupNumber },
           ...(cleanNumber ? [{ e164: `+${cleanNumber}` }, { e164: cleanNumber }] : []),
         ],
       },
-      include: { organization: true },
-    });
-    if (!resolvedOrg && phoneRecord?.organization) {
-      resolvedOrg = phoneRecord.organization;
-    }
-  }
+      select: { id: true, organizationId: true, e164: true, forwardTo: true },
+    })
+    : null;
+  timing.lookupMs = Math.round(performance.now() - lookupStartedAt);
 
-  const effectiveOrgId = tenantPlivo?.organizationId || resolvedOrg?.id;
+  const effectiveOrgId = resolvedOrgId || phoneRecord?.organizationId;
   if (!effectiveOrgId) return NextResponse.json({ error: 'No organization matched this call' }, { status: 404 });
   const plivoCreds = tenantPlivo?.integration?.credentials || {};
   const plivoMeta = tenantPlivo?.integration?.metadata || {};
@@ -96,7 +117,9 @@ export async function handleAnswer(req: NextRequest) {
   let inboundCallHandled = false;
   const dialCallbackUrl = `${effectiveBaseUrl}/api/v1/webhooks/voice/dial?orgId=${effectiveOrgId}`;
 
-  const isSipEndpointCall = Boolean(
+  const isBridgeCall = mode === 'bridge';
+  // Plivo also marks the PSTN staff leg of a mobile bridge as outbound.
+  const isSipEndpointCall = !isBridgeCall && Boolean(
     rawFrom.startsWith('sip:') ||
       /^(?:agent_|a[0-9a-f]{16})/i.test(rawFrom) ||
       params.Direction === 'outbound' ||
@@ -130,10 +153,14 @@ export async function handleAnswer(req: NextRequest) {
         callbackUrl: dialCallbackUrl,
         callbackMethod: 'POST',
       });
-  } else if (mode === 'bridge' && (connectTo || forwardTo)) {
+  } else if (isBridgeCall) {
     // Mobile Phone Bridge mode: Plivo called the Staff / Agent's mobile phone first.
     // Now that the agent answered, play a brief whisper and dial the recipient customer (connectTo).
-    const targetCustomer = connectTo || forwardTo;
+    const targetCustomer = normalizeDialablePhone(urlObj.searchParams.get('connectTo') || params.connectTo);
+    if (!targetCustomer || targetCustomer === normalizeDialablePhone(destinationNumber) || targetCustomer === normalizeDialablePhone(forwardTo)) {
+      console.warn('[Plivo Answer] Missing or repeated customer number for mobile bridge', { callUuid: timing.callUuid });
+      return new NextResponse(builder.hangup().toXml(), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
+    }
     const callerId = resolvedCallerId || params.From || params.from || '';
     builder
       .speak('Connecting you to the customer now. This call is recorded.', {
@@ -185,15 +212,18 @@ export async function handleAnswer(req: NextRequest) {
   } else {
     // Inbound call from customer/client to the tenant's Plivo connected number
     const callerPhone = params.From || params.from || resolvedCallerId;
+    const targetForward = forwardTo || phoneRecord?.forwardTo;
     if (!callUuid) return NextResponse.json({ error: 'Call UUID required' }, { status: 400 });
+    const routingStartedAt = performance.now();
     const reservation = await reserveInboundCall({ organizationId: effectiveOrgId, callUuid, from: callerPhone,
       to: destinationNumber || phoneRecord?.e164 || 'Unknown', phoneNumberId: phoneRecord?.id,
-      forwarded: !!(forwardTo || phoneRecord?.forwardTo) });
+      forwarded: !!targetForward }).finally(() => {
+      timing.routingMs = Math.round(performance.now() - routingStartedAt);
+    });
     if (reservation.call.endedAt) return new NextResponse(new PlivoXmlBuilder().hangup().toXml(), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
     inboundCallHandled = true;
 
-    if (forwardTo || phoneRecord?.forwardTo) {
-      const targetForward = forwardTo || phoneRecord.forwardTo;
+    if (targetForward) {
       builder
         .record({
           action: recordActionUrl,
@@ -263,17 +293,21 @@ export async function handleAnswer(req: NextRequest) {
 
   const xmlResponse = builder.toXml();
 
+  if (inboundCallHandled && callUuid) {
+    // A retry may complete routing after the original request recorded the event and timed out.
+    await db.webhookEvent.updateMany({
+      where: { provider: 'plivo', kind: 'voice', dedupeKey: `${callUuid}_answer`, signatureValid: true, status: 'received' },
+      data: { status: 'processed', processedAt: new Date() },
+    });
+    return new NextResponse(xmlResponse, { headers: { 'content-type': 'application/xml; charset=utf-8' } });
+  }
+
   // If already processed, return XML without duplicate DB updates
   if (isDuplicate || !callUuid) {
     return new NextResponse(xmlResponse, {
       status: 200,
       headers: { 'content-type': 'application/xml; charset=utf-8' },
     });
-  }
-
-  if (inboundCallHandled) {
-    if (webhookEventId) await db.webhookEvent.update({ where: { id: webhookEventId }, data: { status: 'processed', processedAt: new Date() } });
-    return new NextResponse(xmlResponse, { headers: { 'content-type': 'application/xml; charset=utf-8' } });
   }
 
   // Update Call state in DB
