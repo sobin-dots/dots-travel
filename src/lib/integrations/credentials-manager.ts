@@ -1,5 +1,6 @@
 import { db } from '@/lib/db';
 import { encryptData, decryptData } from '@/lib/crypto';
+import type { TenantIntegration } from '@prisma/client';
 
 export type IntegrationProvider = 'openai' | 'deepseek' | 'plivo' | 'msg91';
 export type IntegrationCategory = 'transcription' | 'intelligence' | 'telephony' | 'omnichannel';
@@ -179,8 +180,10 @@ export async function getTenantIntegration(
     },
   });
 
-  if (!row) return null;
+  return row ? decryptIntegration(row) : null;
+}
 
+function decryptIntegration(row: TenantIntegration): DecryptedIntegration | null {
   try {
     const decryptedJson = decryptData({
       ciphertext: row.credentialsEncrypted,
@@ -204,7 +207,7 @@ export async function getTenantIntegration(
       lastVerifyError: row.lastVerifyError,
     };
   } catch (err: any) {
-    console.error(`[CredentialsManager] Error decrypting credentials for org ${organizationId}, provider ${provider}:`, err);
+    console.error(`[CredentialsManager] Error decrypting credentials for org ${row.organizationId}, provider ${row.provider}:`, err);
     return null;
   }
 }
@@ -364,7 +367,7 @@ export async function resolveTenantPlivoIntegration(params: {
   const cleanTargetPhone = params.phoneNumber ? String(params.phoneNumber).replace(/\D/g, '') : '';
 
   for (const row of allPlivoRows) {
-    const integ = await getTenantIntegration(row.organizationId, 'plivo');
+    const integ = decryptIntegration(row);
     if (!integ?.credentials?.authId || !integ?.credentials?.authToken) continue;
 
     if (params.parentAuthId && integ.credentials.authId === params.parentAuthId) {
