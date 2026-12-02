@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from './db';
 import { verifyWebhookSignature } from './telephony/webhook-validator';
-import { getTenantIntegration } from './integrations/credentials-manager';
+import { getTenantIntegration, type DecryptedIntegration } from './integrations/credentials-manager';
 import { decryptData } from './crypto';
 
 export interface ProcessWebhookResult {
   valid: boolean;
   isDuplicate: boolean;
   params: Record<string, any>;
+  scopedPlivoIntegration?: DecryptedIntegration;
   webhookEventId?: string;
   errorResponse?: NextResponse;
 }
@@ -19,7 +20,8 @@ export interface ProcessWebhookResult {
  */
 async function resolveCandidateAuthTokens(
   urlObj: URL,
-  params: Record<string, any>
+  params: Record<string, any>,
+  scopedIntegration: DecryptedIntegration | null,
 ): Promise<string[]> {
   const candidateTokens = new Set<string>();
 
@@ -47,7 +49,7 @@ async function resolveCandidateAuthTokens(
   // If organization identified, retrieve tenant BYOK integration
   if (resolvedOrgId) {
     try {
-      const tenantInteg = await getTenantIntegration(resolvedOrgId, 'plivo');
+      const tenantInteg = resolvedOrgId === orgId ? scopedIntegration : await getTenantIntegration(resolvedOrgId, 'plivo');
       if (tenantInteg?.credentials?.authToken) {
         candidateTokens.add(tenantInteg.credentials.authToken);
       }
@@ -248,43 +250,26 @@ export async function processIncomingWebhook(
     candidateUrlsSet.add(`${envPublicBase}${originalUrlObj.pathname}${originalUrlObj.search}`);
   }
   const orgIdParam = originalUrlObj.searchParams.get('orgId') || params.orgId;
-  if (orgIdParam) {
-    try {
-      const tenantInteg = await getTenantIntegration(orgIdParam, 'plivo');
-      const dbBase = tenantInteg?.metadata?.webhookBaseUrl;
-      if (dbBase) {
-        candidateUrlsSet.add(
-          `${String(dbBase).trim().replace(/\/+$/, '')}${originalUrlObj.pathname}${originalUrlObj.search}`
-        );
-      }
-    } catch {}
+  const scopedIntegration = typeof orgIdParam === 'string' && orgIdParam
+    ? await getTenantIntegration(orgIdParam, 'plivo').catch(() => null)
+    : null;
+  const dbBase = scopedIntegration?.metadata?.webhookBaseUrl;
+  if (dbBase) {
+    candidateUrlsSet.add(`${String(dbBase).trim().replace(/\/+$/, '')}${originalUrlObj.pathname}${originalUrlObj.search}`);
   }
 
   const candidateUrls = Array.from(candidateUrlsSet);
-  const candidateTokens = await resolveCandidateAuthTokens(originalUrlObj, params);
-
-  let isSignatureValid = false;
-
-  if (!isSignatureValid) {
-    for (const testUrl of candidateUrls) {
-      for (const token of candidateTokens) {
-        if (
-          verifyWebhookSignature({
-            method,
-            url: testUrl,
-            nonce,
-            authToken: token,
-            signatureHeader,
-            params: method === 'GET' ? {} : params,
-          })
-        ) {
-          isSignatureValid = true;
-          break;
-        }
-      }
-      if (isSignatureValid) break;
-    }
-  }
+  const verifies = (authToken: string) => candidateUrls.some(testUrl => verifyWebhookSignature({
+    method,
+    url: testUrl,
+    nonce,
+    authToken,
+    signatureHeader,
+    params: method === 'GET' ? {} : params,
+  }));
+  const scopedToken = scopedIntegration?.credentials.authToken;
+  const isSignatureValid = (typeof scopedToken === 'string' && !!scopedToken && verifies(scopedToken)) ||
+    (await resolveCandidateAuthTokens(originalUrlObj, params, scopedIntegration)).some(token => token !== scopedToken && verifies(token));
 
   const dedupeKey = dedupeKeyExtractor(params) || `fallback_${Date.now()}`;
 
@@ -346,6 +331,7 @@ export async function processIncomingWebhook(
         valid: true,
         isDuplicate: true,
         params,
+        scopedPlivoIntegration: scopedIntegration ?? undefined,
       };
     }
     console.error('WebhookEvent insertion error:', err);
@@ -355,6 +341,7 @@ export async function processIncomingWebhook(
     valid: true,
     isDuplicate: false,
     params,
+    scopedPlivoIntegration: scopedIntegration ?? undefined,
     webhookEventId,
   };
 }

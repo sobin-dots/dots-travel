@@ -162,6 +162,37 @@ suite('Itinerary alternatives, exports and inbound call routing', () => {
     expect(inboundFinalStatus(call)).toBe('missed');
     await db.call.update({ where: { id: call.id }, data: { endedAt: new Date(), status: 'missed' } }); await releaseCallAgent(call);
   });
+  it('returns promptly when the organization lock is held and lets the fallback reserve the call', async () => {
+    const callUuid = randomUUID();
+    const params = { CallUUID: callUuid, From: '+919876543210', To: '+911234567890', Direction: 'inbound' };
+    let signalLockAcquired!: () => void;
+    let releaseLock!: () => void;
+    const lockAcquired = new Promise<void>(resolve => { signalLockAcquired = resolve; });
+    const lockReleased = new Promise<void>(resolve => { releaseLock = resolve; });
+    const blockingTransaction = db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${organizationId} FOR NO KEY UPDATE`;
+      signalLockAcquired();
+      await lockReleased;
+    });
+    try {
+      await Promise.race([lockAcquired, blockingTransaction]);
+      const response = await answer(signed('answer', params));
+      expect(response.status).toBe(503);
+      expect(await db.call.findUnique({ where: { plivoCallUuid: callUuid } })).toBeNull();
+      expect(await db.membership.count({ where: { organizationId, voiceBusy: true } })).toBe(0);
+    } finally {
+      releaseLock();
+      await blockingTransaction;
+    }
+
+    const response = await fallback(signed('fallback', params));
+    expect(response.status).toBe(200);
+    const call = await db.call.findUniqueOrThrow({ where: { plivoCallUuid: callUuid } });
+    expect(users.slice(1)).toContain(call.assignedToId);
+    expect(await response.text()).toContain(`sip:${call.assignedToId}@phone.plivo.com`);
+    expect(await db.webhookEvent.findFirst({ where: { dedupeKey: `${callUuid}_answer` } }))
+      .toMatchObject({ status: 'processed' });
+  });
   it('rings the contact owner before round robin even if they opted out of new leads', async () => {
     await assignContact();
     await db.membership.updateMany({ where: { organizationId, userId: users[1] }, data: { receivesLeads: false, lastCallAssignedAt: new Date() } });
