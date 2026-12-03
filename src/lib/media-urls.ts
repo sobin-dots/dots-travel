@@ -16,8 +16,7 @@ export function generateSignedMediaUrl(recordingId: string, customTtl?: number):
   const payload = `${recordingId}:${expires}`;
   const signature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
 
-  const base = process.env.PUBLIC_BASE_URL || 'http://localhost:3000';
-  return `${base}/api/v1/recordings/${recordingId}/stream?expires=${expires}&signature=${signature}`;
+  return `/api/v1/recordings/${recordingId}/stream?expires=${expires}&signature=${signature}`;
 }
 
 /**
