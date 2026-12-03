@@ -74,6 +74,8 @@ interface ConsoleContextType {
   setLeadsList: React.Dispatch<React.SetStateAction<any[]>>;
   suppliersList: any[];
   setSuppliersList: React.Dispatch<React.SetStateAction<any[]>>;
+  callsTotalCount: number;
+  recordingsTotalCount: number;
 
   // In-Browser Web Phone
   webPhoneStatus: 'idle' | 'logging_in' | 'ready' | 'calling' | 'ringing' | 'connected' | 'ended' | 'error';
@@ -277,10 +279,12 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   // Data states
   const [numbers, setNumbers] = useState<any[]>([]);
   const [calls, setCalls] = useState<any[]>([]);
+  const [callsTotalCount, setCallsTotalCount] = useState<number>(0);
   const [threads, setThreads] = useState<any[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [activeThreadMessages, setActiveThreadMessages] = useState<any[]>([]);
   const [recordings, setRecordings] = useState<any[]>([]);
+  const [recordingsTotalCount, setRecordingsTotalCount] = useState<number>(0);
   const [transcripts, setTranscripts] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [staffList, setStaffList] = useState<any[]>([]);
@@ -601,7 +605,10 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       setCallFromNumber('');
     }
 
-    if (callRes?.objects) setCalls(callRes.objects);
+    if (callRes?.objects) {
+      setCalls(callRes.objects);
+      setCallsTotalCount(typeof callRes.totalCount === 'number' ? callRes.totalCount : callRes.objects.length);
+    }
 
     if (threadRes?.objects) {
       setThreads(threadRes.objects);
@@ -615,7 +622,10 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       setActiveThreadId(null);
     }
 
-    if (recRes?.objects) setRecordings(recRes.objects);
+    if (recRes?.objects) {
+      setRecordings(recRes.objects);
+      setRecordingsTotalCount(typeof recRes.totalCount === 'number' ? recRes.totalCount : recRes.objects.length);
+    }
     if (transRes?.objects) setTranscripts(transRes.objects);
 
     if (setRes?.organization) {
@@ -2468,6 +2478,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         integrationsSummary,
         setIntegrationsSummary,
         fetchIntegrations,
+        callsTotalCount,
+        recordingsTotalCount,
       }}
     >
       {children}

@@ -10,7 +10,6 @@ export default function UsersPage() {
     currentUser,
     currentOrg,
     setShowStaffModal,
-    currentOrg,
     authFetch,
     fetchData,
   } = useConsole();
@@ -64,8 +63,6 @@ export default function UsersPage() {
       setError(removeError instanceof Error ? removeError.message : 'Could not remove staff member');
     }
   };
-
-  const canManageStaff = currentOrg?.role === 'owner' || currentOrg?.role === 'admin';
 
   return (
     <div className="space-y-6 max-w-6xl">

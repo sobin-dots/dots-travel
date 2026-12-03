@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -17,6 +17,8 @@ import {
   Calendar,
   CheckCircle2,
   Filter,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { useTaskNotifications, TaskNotification, TaskNotificationType } from '@/hooks/useTaskNotifications';
 import { useConsole } from '@/context/ConsoleContext';
@@ -35,6 +37,8 @@ export default function NotificationsPage() {
 
   const [activeFilter, setActiveFilter] = useState<'all' | 'unread' | 'task_overdue' | 'upcoming_reminder' | 'task_rescheduled' | 'task_assigned'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   // Counts per filter tab
   const counts = useMemo(() => {
@@ -73,6 +77,19 @@ export default function NotificationsPage() {
 
     return list;
   }, [notifications, activeFilter, searchQuery]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [activeFilter, searchQuery, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredNotifications.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startItem = filteredNotifications.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const endItem = Math.min(safePage * pageSize, filteredNotifications.length);
+  const paginatedNotifications = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredNotifications.slice(start, start + pageSize);
+  }, [filteredNotifications, safePage, pageSize]);
 
   const getNotificationBadge = (type: TaskNotificationType) => {
     switch (type) {
@@ -163,11 +180,10 @@ export default function NotificationsPage() {
           <button
             type="button"
             onClick={() => setActiveFilter('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-              activeFilter === 'all'
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'all'
                 ? 'bg-zinc-800 text-white border border-zinc-700'
                 : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
-            }`}
+              }`}
           >
             All
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-zinc-800 text-zinc-300">
@@ -178,11 +194,10 @@ export default function NotificationsPage() {
           <button
             type="button"
             onClick={() => setActiveFilter('unread')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-              activeFilter === 'unread'
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'unread'
                 ? 'bg-zinc-800 text-white border border-zinc-700'
                 : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
-            }`}
+              }`}
           >
             Unread
             {counts.unread > 0 && (
@@ -195,11 +210,10 @@ export default function NotificationsPage() {
           <button
             type="button"
             onClick={() => setActiveFilter('task_overdue')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-              activeFilter === 'task_overdue'
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'task_overdue'
                 ? 'bg-rose-950/70 text-rose-200 border border-rose-800/80'
                 : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
-            }`}
+              }`}
           >
             Overdue
             {counts.task_overdue > 0 && (
@@ -212,11 +226,10 @@ export default function NotificationsPage() {
           <button
             type="button"
             onClick={() => setActiveFilter('upcoming_reminder')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-              activeFilter === 'upcoming_reminder'
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'upcoming_reminder'
                 ? 'bg-amber-950/70 text-amber-200 border border-amber-800/80'
                 : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
-            }`}
+              }`}
           >
             Upcoming
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-zinc-800 text-zinc-300">
@@ -227,11 +240,10 @@ export default function NotificationsPage() {
           <button
             type="button"
             onClick={() => setActiveFilter('task_rescheduled')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-              activeFilter === 'task_rescheduled'
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'task_rescheduled'
                 ? 'bg-sky-950/70 text-sky-200 border border-sky-800/80'
                 : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
-            }`}
+              }`}
           >
             Rescheduled
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-zinc-800 text-zinc-300">
@@ -242,11 +254,10 @@ export default function NotificationsPage() {
           <button
             type="button"
             onClick={() => setActiveFilter('task_assigned')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-              activeFilter === 'task_assigned'
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'task_assigned'
                 ? 'bg-emerald-950/70 text-emerald-200 border border-emerald-800/80'
                 : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
-            }`}
+              }`}
           >
             Assigned
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-zinc-800 text-zinc-300">
@@ -280,32 +291,30 @@ export default function NotificationsPage() {
               {searchQuery
                 ? 'No notifications match your search query. Try clearing the search.'
                 : activeFilter === 'unread'
-                ? 'You have read all your task notifications. Great work!'
-                : 'There are no active task notifications for this filter.'}
+                  ? 'You have read all your task notifications. Great work!'
+                  : 'There are no active task notifications for this filter.'}
             </p>
           </div>
         ) : (
-          filteredNotifications.map((n) => (
+          paginatedNotifications.map((n) => (
             <div
               key={n.id}
-              className={`p-4 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                !n.read
+              className={`p-4 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${!n.read
                   ? 'bg-zinc-900/90 border-indigo-500/30 shadow-md shadow-indigo-950/20'
                   : 'bg-zinc-900/40 border-zinc-800/80 hover:border-zinc-700'
-              }`}
+                }`}
             >
               <div className="flex items-start gap-3.5 min-w-0 flex-1">
                 {/* Type Indicator Icon */}
                 <div
-                  className={`p-2.5 rounded-xl border shrink-0 mt-0.5 ${
-                    n.type === 'task_overdue'
+                  className={`p-2.5 rounded-xl border shrink-0 mt-0.5 ${n.type === 'task_overdue'
                       ? 'bg-rose-950/70 border-rose-800/80 text-rose-400'
                       : n.type === 'upcoming_reminder'
-                      ? 'bg-amber-950/70 border-amber-800/80 text-amber-400'
-                      : n.type === 'task_rescheduled'
-                      ? 'bg-sky-950/70 border-sky-800/80 text-sky-400'
-                      : 'bg-emerald-950/70 border-emerald-800/80 text-emerald-400'
-                  }`}
+                        ? 'bg-amber-950/70 border-amber-800/80 text-amber-400'
+                        : n.type === 'task_rescheduled'
+                          ? 'bg-sky-950/70 border-sky-800/80 text-sky-400'
+                          : 'bg-emerald-950/70 border-emerald-800/80 text-emerald-400'
+                    }`}
                 >
                   {n.type === 'task_overdue' && <AlertTriangle className="w-4 h-4" />}
                   {n.type === 'upcoming_reminder' && <Clock className="w-4 h-4" />}
@@ -377,6 +386,50 @@ export default function NotificationsPage() {
           ))
         )}
       </div>
+
+      {filteredNotifications.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-zinc-800/80 text-xs text-zinc-400">
+          <div>
+            Showing <span className="text-zinc-200 font-medium">{startItem}–{endItem}</span> of{' '}
+            <span className="text-zinc-200 font-medium">{filteredNotifications.length}</span> notifications
+          </div>
+          <div className="flex items-center gap-3 flex-wrap">
+            <label className="flex items-center gap-1.5">
+              <span>Rows per page:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                className="bg-zinc-900 border border-zinc-800 rounded-md px-2 py-1 text-xs text-zinc-200 focus:outline-none focus:border-indigo-500/60"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+              </select>
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 disabled:opacity-40 flex items-center gap-1 transition"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" /> Prev
+              </button>
+              <span className="px-2 text-zinc-300">
+                Page {safePage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 disabled:opacity-40 flex items-center gap-1 transition"
+              >
+                Next <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

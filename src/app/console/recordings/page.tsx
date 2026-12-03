@@ -1,37 +1,79 @@
 'use client';
 
-import React from 'react';
-import { Sparkles, Download, RefreshCw, FileText, Clock } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Sparkles, Download, RefreshCw, FileText, Clock, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useConsole } from '@/context/ConsoleContext';
 
 export default function RecordingsPage() {
   const {
     recordings,
+    recordingsTotalCount,
+    authFetch,
     handleTriggerTranscription,
     transcribingRecId,
     transcribingProvider,
     integrationsSummary,
   } = useConsole();
 
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [pagedRecordings, setPagedRecordings] = useState<any[]>(recordings);
+  const [totalCount, setTotalCount] = useState<number>(recordingsTotalCount || recordings.length);
+  const [loadingPage, setLoadingPage] = useState(false);
+
+  const fetchRecordingsPage = useCallback(async (targetPage: number, limit: number) => {
+    setLoadingPage(true);
+    try {
+      const offset = (targetPage - 1) * limit;
+      const res = await authFetch(`/api/v1/recordings?limit=${limit}&offset=${offset}`);
+      if (res.ok) {
+        const data = await res.json();
+        setPagedRecordings(Array.isArray(data.objects) ? data.objects : []);
+        setTotalCount(typeof data.totalCount === 'number' ? data.totalCount : (data.objects?.length || 0));
+      }
+    } finally {
+      setLoadingPage(false);
+    }
+  }, [authFetch]);
+
+  useEffect(() => {
+    fetchRecordingsPage(page, pageSize);
+  }, [page, pageSize, recordings, fetchRecordingsPage]);
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const startItem = totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
+  const endItem = Math.min(page * pageSize, totalCount);
+
   const openaiInteg = integrationsSummary?.integrations?.find((i: any) => i.provider === 'openai');
   const configuredTranscriptionModel = openaiInteg?.metadata?.model || 'gpt-4o-transcribe';
 
   return (
     <div className="space-y-6 max-w-6xl">
-      <div>
-        <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Call Recordings</h2>
-        <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-          Audio streaming proxied via short-lived signed URLs. Raw vendor URLs are never exposed.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Call Recordings</h2>
+          <p className="text-xs sm:text-sm text-zinc-400 mt-1">
+            Audio streaming proxied via short-lived signed URLs. Raw vendor URLs are never exposed.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => fetchRecordingsPage(page, pageSize)}
+          disabled={loadingPage}
+          className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-300 flex items-center gap-1.5 transition self-start sm:self-auto disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loadingPage ? 'animate-spin' : ''}`} />
+          <span>Refresh</span>
+        </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {recordings.length === 0 ? (
+        {pagedRecordings.length === 0 ? (
           <div className="col-span-full py-12 text-center text-zinc-500 text-xs">
-            No audio recordings available yet.
+            {loadingPage ? 'Loading recordings...' : 'No audio recordings available yet.'}
           </div>
         ) : (
-          recordings.map((rec) => {
+          pagedRecordings.map((rec) => {
             const hasTranscription = rec.transcriptions && rec.transcriptions.length > 0;
             const primaryTranscript = hasTranscription ? rec.transcriptions[0] : null;
 
@@ -39,34 +81,34 @@ export default function RecordingsPage() {
             const dateObj = rawDate ? new Date(rawDate) : null;
             const formattedDate = dateObj && !isNaN(dateObj.getTime())
               ? dateObj.toLocaleDateString('en-IN', {
-                  day: '2-digit',
-                  month: 'short',
-                  year: 'numeric',
-                })
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+              })
               : null;
             const formattedTime = dateObj && !isNaN(dateObj.getTime())
               ? dateObj.toLocaleTimeString('en-IN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hour12: true,
-                })
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+              })
               : null;
 
             const trRawDate = primaryTranscript?.createdAt || primaryTranscript?.updatedAt;
             const trDateObj = trRawDate ? new Date(trRawDate) : null;
             const formattedTrDate = trDateObj && !isNaN(trDateObj.getTime())
               ? trDateObj.toLocaleDateString('en-IN', {
-                  day: '2-digit',
-                  month: 'short',
-                  year: 'numeric',
-                })
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+              })
               : null;
             const formattedTrTime = trDateObj && !isNaN(trDateObj.getTime())
               ? trDateObj.toLocaleTimeString('en-IN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hour12: true,
-                })
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+              })
               : null;
 
             return (
@@ -161,6 +203,53 @@ export default function RecordingsPage() {
           })
         )}
       </div>
+
+      {totalCount > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-zinc-800/80 text-xs text-zinc-400">
+          <div>
+            Showing <span className="text-zinc-200 font-medium">{startItem}–{endItem}</span> of{' '}
+            <span className="text-zinc-200 font-medium">{totalCount}</span> recordings
+          </div>
+          <div className="flex items-center gap-3 flex-wrap">
+            <label className="flex items-center gap-1.5">
+              <span>Rows per page:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="bg-zinc-900 border border-zinc-800 rounded-md px-2 py-1 text-xs text-zinc-200 focus:outline-none focus:border-indigo-500/60"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+              </select>
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={page <= 1 || loadingPage}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 disabled:opacity-40 flex items-center gap-1 transition"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" /> Prev
+              </button>
+              <span className="px-2 text-zinc-300">
+                Page {page} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= totalPages || loadingPage}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 disabled:opacity-40 flex items-center gap-1 transition"
+              >
+                Next <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
