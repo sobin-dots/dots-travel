@@ -1,6 +1,5 @@
 'use client';
 
-import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -34,6 +33,7 @@ export function ConsoleSidebar() {
     contactsList,
     staffList,
     recordings,
+    recordingsTotalCount,
     numbers,
     isMobileMenuOpen,
     setIsMobileMenuOpen,
@@ -51,12 +51,14 @@ export function ConsoleSidebar() {
     ...(currentOrg?.role && currentOrg.role !== 'viewer'
       ? [{ href: '/console/sales-cockpit', label: 'Sales Cockpit', icon: TrendingUp }]
       : []),
-    {
-      href: '/console/calls',
-      label: 'Calls',
-      icon: Phone,
-      badge: calls.filter((c) => c.status === 'in-progress').length || undefined,
-    },
+    ...(currentOrg?.role === 'owner' || currentOrg?.role === 'admin'
+      ? [{
+        href: '/console/calls',
+        label: 'Calls',
+        icon: Phone,
+        badge: calls.filter((c) => c.status === 'in-progress').length || undefined,
+      }]
+      : []),
     { href: '/console/leads', label: 'Leads & Itineraries', icon: Compass, count: leadsList.length },
     // { href: '/console/enquiries', label: 'Lead Inbox', icon: Inbox },
     ...(!isSalesStaff ? [{ href: '/console/suppliers', label: 'Suppliers', icon: Building2, count: suppliersList.length }] : []),
@@ -65,23 +67,23 @@ export function ConsoleSidebar() {
       ? [{ href: '/console/assigned-to-me', label: 'Assigned to me', icon: UserCheck, count: contactsList.filter((c) => c.assignedToId === currentUser?.id).length }]
       : []),
     { href: '/console/notifications', label: 'Notifications', icon: Bell },
-    ...(!isSalesStaff ? [{ href: '/console/users', label: 'Staff Team', icon: Users, count: staffList.length }] : []),
-    { href: '/console/recordings', label: 'Recordings', icon: Mic, count: recordings.length },
+    ...(currentOrg?.role === 'owner' || currentOrg?.role === 'admin' ? [{ href: '/console/users', label: 'Staff Team', icon: Users, count: staffList.length }] : []),
+    { href: '/console/recordings', label: 'Recordings', icon: Mic, count: recordingsTotalCount || recordings.length },
     ...(!isSalesStaff
       ? [
-          {
-            href: '/console/settings',
-            label: 'Settings',
-            icon: Settings,
-            subItems: [
-              { href: '/console/settings', label: 'Platform & BYOK', exact: true },
-              { href: '/console/settings/itinerary-rules', label: 'Itinerary Rules', icon: Sparkles },
-              { href: '/console/settings/lead-intake', label: 'Lead Intake', icon: BookUser },
-              { href: '/console/settings/meta-ads', label: 'Meta Ads', icon: Megaphone },
-            ],
-          },
-          { href: '/console/audit', label: 'Audit Log', icon: Shield },
-        ]
+        {
+          href: '/console/settings',
+          label: 'Settings',
+          icon: Settings,
+          subItems: [
+            { href: '/console/settings', label: 'Platform & BYOK', exact: true },
+            { href: '/console/settings/itinerary-rules', label: 'Itinerary Rules', icon: Sparkles },
+            { href: '/console/settings/lead-intake', label: 'Lead Intake', icon: BookUser },
+            { href: '/console/settings/meta-ads', label: 'Meta Ads', icon: Megaphone },
+          ],
+        },
+        { href: '/console/audit', label: 'Audit Log', icon: Shield },
+      ]
       : []),
   ];
 
@@ -291,8 +293,8 @@ export function ConsoleSidebar() {
                       {incomingCall ? 'Incoming Call...' : webPhoneStatus === 'connected' ? 'Call in Progress' : 'Inbound Ready'}
                     </span>
                     <span className="text-[10px] text-zinc-400 font-mono truncate block">
-                  {numbers[0]?.e164 || 'Live Line'}
-                </span>
+                      {numbers[0]?.e164 || 'Live Line'}
+                    </span>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-bold shrink-0">

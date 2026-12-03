@@ -35,6 +35,13 @@ export async function GET(req: NextRequest) {
   if (dateRange === 'today') {
     start = new Date();
     start.setHours(0, 0, 0, 0);
+  } else if (dateRange === 'yesterday') {
+    start = new Date();
+    start.setDate(start.getDate() - 1);
+    start.setHours(0, 0, 0, 0);
+    end = new Date();
+    end.setDate(end.getDate() - 1);
+    end.setHours(23, 59, 59, 999);
   } else if (dateRange === '7d') {
     start = new Date();
     start.setDate(start.getDate() - 7);

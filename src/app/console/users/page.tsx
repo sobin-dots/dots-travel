@@ -8,8 +8,8 @@ export default function UsersPage() {
   const {
     staffList,
     currentUser,
-    setShowStaffModal,
     currentOrg,
+    setShowStaffModal,
     authFetch,
     fetchData,
   } = useConsole();

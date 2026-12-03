@@ -5,18 +5,66 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { comparisonColumns, comparisonRows, formatBudget, plainItineraryLines, type ComparisonOption } from './itinerary-comparison';
 
-export async function itineraryWordDocument(title: string, organization: string, options: ComparisonOption[], comparison: boolean) {
-  const children: (Paragraph | Table)[] = [new Paragraph({ text: organization, heading: HeadingLevel.HEADING_1 }), new Paragraph({ text: title, heading: HeadingLevel.HEADING_2 }),
-    new Paragraph('Budget figures are planning targets. Supplier quotations and confirmed selling prices are recorded separately.')];
+export type ProposalDocMeta = {
+  preparedFor: string;
+  duration: string;
+  partySize: string;
+  preparedDate: string;
+  reference: string;
+  agencyName: string;
+  consultantName?: string;
+  consultantEmail?: string;
+};
+
+export async function itineraryWordDocument(
+  title: string,
+  organization: string,
+  options: ComparisonOption[],
+  comparison: boolean,
+  proposalMeta?: ProposalDocMeta
+) {
+  const children: (Paragraph | Table)[] = [
+    new Paragraph({ text: organization, heading: HeadingLevel.HEADING_1 }),
+    new Paragraph({ text: title, heading: HeadingLevel.HEADING_2 }),
+  ];
+
   if (comparison) {
+    children.push(
+      new Paragraph('Budget figures are planning targets. Supplier quotations and confirmed selling prices are recorded separately.')
+    );
     const rows = [comparisonColumns, ...comparisonRows(options).map(r => r.cells)];
     children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: rows.map((row, index) => new TableRow({ tableHeader: index === 0,
       children: row.map(text => new TableCell({ children: text.split('\n').map(line => new Paragraph({ children: [new TextRun({ text: line, bold: index === 0, size: 18 })] })) })) })) }));
-  }
-  // Include complete source programmes so sections outside the comparison table are retained.
-  for (const option of options) {
-    children.push(new Paragraph({ text: `${option.label} — Budget target: ${formatBudget(option)}`, heading: HeadingLevel.HEADING_2 }));
-    children.push(...plainItineraryLines(option.itinerary).map(text => new Paragraph({ text, spacing: { after: 100 } })));
+    for (const option of options) {
+      children.push(new Paragraph({ text: `${option.label} — Budget target: ${formatBudget(option)}`, heading: HeadingLevel.HEADING_2 }));
+      children.push(...plainItineraryLines(option.itinerary).map(text => new Paragraph({ text, spacing: { after: 100 } })));
+    }
+  } else {
+    if (proposalMeta) {
+      children.push(
+        new Paragraph({ text: `Prepared for: ${proposalMeta.preparedFor}` }),
+        new Paragraph({ text: `Duration: ${proposalMeta.duration}` }),
+        new Paragraph({ text: `Party size: ${proposalMeta.partySize}` }),
+        new Paragraph({ text: `Prepared date: ${proposalMeta.preparedDate}` }),
+        new Paragraph({ text: `Reference: ${proposalMeta.reference}`, spacing: { after: 200 } }),
+      );
+    }
+    children.push(new Paragraph({ text: 'Day-by-Day Journey Itinerary', heading: HeadingLevel.HEADING_2 }));
+    for (const option of options) {
+      children.push(...plainItineraryLines(option.itinerary).map(text => new Paragraph({ text, spacing: { after: 100 } })));
+    }
+    if (proposalMeta) {
+      children.push(
+        new Paragraph({ text: 'Agency & Concierge Contact', heading: HeadingLevel.HEADING_2, spacing: { before: 200 } }),
+        new Paragraph({ text: `Agency: ${proposalMeta.agencyName}` }),
+      );
+      if (proposalMeta.consultantName) {
+        children.push(new Paragraph({ text: `Consultant: ${proposalMeta.consultantName}` }));
+      }
+      if (proposalMeta.consultantEmail) {
+        children.push(new Paragraph({ text: `Email: ${proposalMeta.consultantEmail}` }));
+      }
+    }
   }
   return Packer.toBuffer(new Document({ creator: organization, title, sections: [{ properties: { page: { size: { orientation: comparison ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT }, margin: { top: 650, bottom: 650, left: 600, right: 600 } } }, children }] }));
 }
