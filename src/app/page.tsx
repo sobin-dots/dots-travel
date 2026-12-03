@@ -454,6 +454,8 @@ export default function LandingPage() {
         </div>
 
         <div className="flex items-center gap-6">
+          <Link href="/privacy" className="hover:text-zinc-300 transition">Privacy Policy</Link>
+          <Link href="/terms" className="hover:text-zinc-300 transition">Terms</Link>
           <Link href="/login?mode=signin" className="hover:text-zinc-300 transition">Log In</Link>
           <Link href="/login?mode=signup" className="hover:text-zinc-300 transition">Sign Up</Link>
           <Link href="/docs" className="hover:text-zinc-300 transition">API Documentation</Link>

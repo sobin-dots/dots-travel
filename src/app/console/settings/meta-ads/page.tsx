@@ -480,6 +480,45 @@ export default function MetaAdsSettingsPage() {
     );
   }
 
+  const dashboardUrls = statusData
+    ? [
+        { key: 'oauth', label: 'Valid OAuth Redirect URI', value: statusData.oauthCallbackUrl },
+        { key: 'webhook', label: 'Page Webhook Callback URL', value: statusData.webhookUrl },
+        { key: 'deauth', label: 'Deauthorize Callback URL', value: statusData.deauthorizeUrl },
+        { key: 'delete', label: 'Data Deletion Callback URL', value: statusData.dataDeletionUrl },
+        { key: 'privacy', label: 'Privacy Policy URL', value: statusData.privacyPolicyUrl },
+        { key: 'terms', label: 'Terms of Service URL', value: statusData.termsUrl },
+      ]
+    : [];
+
+  const renderUrlGrid = (borderClass: string, marginTopClass = '') => (
+    <div className={`grid sm:grid-cols-2 gap-2 ${marginTopClass}`}>
+      {dashboardUrls.map((item) => (
+        <div
+          key={item.key}
+          className={`rounded-lg border ${borderClass} bg-zinc-950/80 px-3 py-2 flex items-center justify-between gap-2`}
+        >
+          <div className="min-w-0">
+            <div className="text-[10px] text-zinc-400">{item.label}</div>
+            <div className="font-mono text-[11px] text-zinc-200 truncate">{item.value}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleCopy(item.key, item.value)}
+            className="shrink-0 text-zinc-400 hover:text-white p-1 cursor-pointer"
+            title="Copy URL"
+          >
+            {copiedKey === item.key ? (
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-16">
       {/* Header */}
@@ -558,6 +597,28 @@ export default function MetaAdsSettingsPage() {
           <div className="flex-1">{notice}</div>
         </div>
       )}
+      {statusData && statusData.missingScopes.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-700/70 bg-amber-950/40 p-3.5 text-xs text-amber-200 flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div className="flex-1 space-y-1">
+            <div className="font-semibold text-amber-100">
+              Facebook token is missing required Lead Ads permissions
+            </div>
+            <p className="text-amber-200/90">
+              Missing scopes:{' '}
+              <code className="font-mono text-amber-100">
+                {statusData.missingScopes.join(', ')}
+              </code>
+              . Ensure these permissions are enabled in your Meta App Dashboard (or Facebook Login for Business Configuration), then click{' '}
+              <span className="font-semibold text-amber-100">Add / Reconnect Facebook</span>{' '}
+              below and reconnect your Page to refresh the token.
+            </p>
+          </div>
+        </div>
+      )}
 
       {loadingStatus && !statusData ? (
         <div className="flex items-center justify-center gap-2 py-12 text-xs text-zinc-400">
@@ -578,41 +639,20 @@ export default function MetaAdsSettingsPage() {
                 <code className="font-mono text-amber-100">META_WEBHOOK_VERIFY_TOKEN</code>, and{' '}
                 <code className="font-mono text-amber-100">META_GRAPH_VERSION</code> to your deployment environment, and register these URLs in your Meta App Dashboard:
               </p>
-              <div className="grid sm:grid-cols-2 gap-2">
-                {[
-                  { key: 'oauth', label: 'Valid OAuth Redirect URI', value: statusData.oauthCallbackUrl },
-                  { key: 'webhook', label: 'Page Webhook Callback URL', value: statusData.webhookUrl },
-                  { key: 'deauth', label: 'Deauthorize Callback URL', value: statusData.deauthorizeUrl },
-                  { key: 'delete', label: 'Data Deletion Callback URL', value: statusData.dataDeletionUrl },
-                ].map((item) => (
-                  <div
-                    key={item.key}
-                    className="rounded-lg border border-amber-900/50 bg-zinc-950/80 px-3 py-2 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-[10px] text-zinc-400">{item.label}</div>
-                      <div className="font-mono text-[11px] text-zinc-200 truncate">{item.value}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(item.key, item.value)}
-                      className="shrink-0 text-zinc-400 hover:text-white p-1 cursor-pointer"
-                      title="Copy URL"
-                    >
-                      {copiedKey === item.key ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
-                ))}
-              </div>
+              {renderUrlGrid('border-amber-900/50')}
             </div>
           )}
 
           {tab === 'connection' && statusData && (
             <div className="space-y-4">
+              {statusData.appConfigured && (
+                <details className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3.5 text-xs">
+                  <summary className="cursor-pointer font-semibold text-zinc-200 select-none">
+                    Meta App Dashboard URLs (Webhook, OAuth &amp; Privacy Policy)
+                  </summary>
+                  {renderUrlGrid('border-zinc-800', 'mt-3')}
+                </details>
+              )}
               {/* 1. Connect / Manage Facebook Account */}
               <MetaConnectCard
                 accounts={statusData.accounts}
