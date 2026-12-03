@@ -95,6 +95,8 @@ export async function GET(req: NextRequest) {
       webhookUrl: `${baseUrl}/api/v1/webhooks/meta`,
       dataDeletionUrl: `${baseUrl}/api/v1/webhooks/meta/data-deletion`,
       deauthorizeUrl: `${baseUrl}/api/v1/webhooks/meta/deauthorize`,
+      privacyPolicyUrl: `${baseUrl}/privacy`,
+      termsUrl: `${baseUrl}/terms`,
       accounts: accounts.map(sanitizeMetaAccount),
       connections: connections.map((conn) => ({
         ...conn,
