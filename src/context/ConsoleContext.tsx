@@ -293,8 +293,16 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const [suppliersList, setSuppliersList] = useState<any[]>([]);
 
   // Leads & AI Itinerary state
-  const [selectedLead, setSelectedLead] = useState<any | null>(null);
+  const [selectedLead, _setSelectedLead] = useState<any | null>(null);
   const [selectingLeadId, setSelectingLeadId] = useState<string | null>(null);
+  const leadSelectSeqRef = useRef<number>(0);
+  const setSelectedLead: React.Dispatch<React.SetStateAction<any | null>> = (next) => {
+    if (next === null) {
+      leadSelectSeqRef.current += 1;
+      setSelectingLeadId(null);
+    }
+    _setSelectedLead(next);
+  };
   const [generatingItineraryCallId, setGeneratingItineraryCallId] = useState<string | null>(null);
   const [hangingUpCallId, setHangingUpCallId] = useState<string | null>(null);
   const [sendingDtmfDigits, setSendingDtmfDigits] = useState<string | null>(null);
@@ -2070,10 +2078,11 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   // Select Lead Details (Instant 0ms optimistic drawer open + background full load)
   const handleSelectLead = async (leadId: string) => {
     await runExclusive(`select-lead:${leadId}`, async () => {
+      const requestSeq = ++leadSelectSeqRef.current;
       setSelectingLeadId(leadId);
       const cachedLead = leadsList.find((l) => l.id === leadId);
       if (cachedLead) {
-        setSelectedLead(cachedLead);
+        _setSelectedLead(cachedLead);
         const resolved = resolveCustomerEmailForLead(cachedLead, contactsList);
         setLeadCustomerEmail(resolved.email);
         setLeadSelectedSupplierId(cachedLead.selectedSupplierId || (suppliersList[0]?.id || ''));
@@ -2081,9 +2090,11 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       }
       try {
         const res = await authFetch(`/api/v1/leads/${leadId}`);
+        if (leadSelectSeqRef.current !== requestSeq) return;
         if (res.ok) {
           const data = await res.json();
-          setSelectedLead(data.lead);
+          if (leadSelectSeqRef.current !== requestSeq) return;
+          _setSelectedLead(data.lead);
           const resolved = resolveCustomerEmailForLead(data.lead, contactsList);
           setLeadCustomerEmail(resolved.email);
           setLeadSelectedSupplierId(data.lead.selectedSupplierId || (suppliersList[0]?.id || ''));
@@ -2092,7 +2103,9 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       } catch (err: any) {
         console.error('Error fetching lead detail:', err);
       } finally {
-        setSelectingLeadId(null);
+        if (leadSelectSeqRef.current === requestSeq) {
+          setSelectingLeadId(null);
+        }
       }
     });
   };
