@@ -845,6 +845,14 @@ export function LeadDetailDrawer() {
       alert('Please fill in Airline, Flight Number, Origin, Destination, Departure Schedule, and Arrival Schedule.');
       return;
     }
+    if (new Date(manualDepartureDate).getTime() < Date.now()) {
+      alert('Departure Schedule cannot be in the past.');
+      return;
+    }
+    if (new Date(manualArrivalDate).getTime() <= new Date(manualDepartureDate).getTime()) {
+      alert('Arrival Schedule must be after Departure Schedule.');
+      return;
+    }
     await runDrawerExclusive(`save-manual-flight:${selectedLead.id}`, async () => {
       setSavingManualFlight(true);
       setFlightActionMsg('');
@@ -2498,6 +2506,7 @@ export function LeadDetailDrawer() {
                         <label className="block text-zinc-400 text-[10px] uppercase font-bold mb-1">Departure Schedule</label>
                         <input
                           type="datetime-local"
+                          min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
                           value={manualDepartureDate}
                           onChange={(e) => setManualDepartureDate(e.target.value)}
                           className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-zinc-200 text-xs font-mono focus:outline-none focus:border-indigo-500"
@@ -2507,6 +2516,7 @@ export function LeadDetailDrawer() {
                         <label className="block text-zinc-400 text-[10px] uppercase font-bold mb-1">Arrival Schedule</label>
                         <input
                           type="datetime-local"
+                          min={manualDepartureDate || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
                           value={manualArrivalDate}
                           onChange={(e) => setManualArrivalDate(e.target.value)}
                           className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-zinc-200 text-xs font-mono focus:outline-none focus:border-indigo-500"

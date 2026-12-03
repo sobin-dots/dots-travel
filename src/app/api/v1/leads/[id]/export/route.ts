@@ -10,7 +10,10 @@ export const runtime = 'nodejs';
 export async function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { auth, errorResponse } = await authenticateRequest(req, 'operator'); if (errorResponse) return errorResponse;
   const { id } = await context.params;
-  const lead = await db.lead.findFirst({ where: { id, ...leadScope(auth!) }, include: { organization: true } });
+  const [lead, consultantUser] = await Promise.all([
+    db.lead.findFirst({ where: { id, ...leadScope(auth!) }, include: { organization: true, contact: true } }),
+    db.user.findUnique({ where: { id: auth!.userId }, select: { name: true, email: true } }),
+  ]);
   if (!lead) return NextResponse.json({ error: 'Lead not found' }, { status: 404 });
   const comparison = req.nextUrl.searchParams.get('layout') === 'comparison';
   const format = req.nextUrl.searchParams.get('format') || 'docx';
@@ -29,7 +32,25 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   try {
     for (const option of options) assertItineraryReady(option.itinerary, option.durationDays);
     const title = comparison ? `${lead.title} — Budget comparison` : lead.title;
-    const bytes = format === 'docx' ? await itineraryWordDocument(title, lead.organization.name, options, comparison) : await comparisonPdf(title, lead.organization.name, options);
+    const days = lead.durationDays || 1;
+    const nights = Math.max(0, days - 1);
+    const adults = lead.headcountAdults || 2;
+    const childrenCount = lead.headcountChildren || 0;
+    const partyParts = [`${adults} Adult${adults === 1 ? '' : 's'}`];
+    if (childrenCount > 0) partyParts.push(`${childrenCount} Child${childrenCount === 1 ? '' : 'ren'}`);
+    const proposalMeta = comparison
+      ? undefined
+      : {
+          preparedFor: lead.contact?.name || String((lead.metadata as Record<string, unknown>)?.customerName || 'Guest'),
+          duration: `${days} day${days === 1 ? '' : 's'} / ${nights} night${nights === 1 ? '' : 's'}`,
+          partySize: partyParts.join(', '),
+          preparedDate: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
+          reference: `FIT/${new Date().getFullYear()}/${lead.id.slice(0, 4).toUpperCase()}`,
+          agencyName: lead.organization.name,
+          consultantName: consultantUser?.name || undefined,
+          consultantEmail: consultantUser?.email || undefined,
+        };
+    const bytes = format === 'docx' ? await itineraryWordDocument(title, lead.organization.name, options, comparison, proposalMeta) : await comparisonPdf(title, lead.organization.name, options);
     return new NextResponse(Buffer.from(bytes), { headers: {
       'Content-Type': format === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf',
       'Content-Disposition': `attachment; filename="${lead.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80)}${comparison ? '_comparison' : ''}.${format}"`,
