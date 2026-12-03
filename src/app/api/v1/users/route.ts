@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   if (errorResponse) return errorResponse;
 
   const memberships = await db.membership.findMany({
-    where: { organizationId: auth!.organizationId },
+    where: { organizationId: auth!.organizationId, role: { not: 'removed' } },
     include: {
       user: {
         select: {
@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    if (user && user.memberships.length > 0) {
+    if (user && user.memberships.some((membership) => membership.role !== 'removed')) {
       return NextResponse.json(
         { api_id: 'conflict', error: 'User is already a staff member of this organization' },
         { status: 409 }
@@ -98,15 +98,25 @@ export async function POST(req: NextRequest) {
     }
 
     // Create membership in current organization
-    const membership = await db.membership.create({
-      data: {
-        organizationId: auth!.organizationId,
-        userId: user.id,
-        role,
-        receivesLeads: role === 'sales' || role === 'operator',
-        availableForLeads: role === 'sales' || role === 'operator',
-      },
-    });
+    const existingMembership = user?.memberships.find((membership) => membership.role === 'removed');
+    const membership = existingMembership
+      ? await db.membership.update({
+          where: { id: existingMembership.id },
+          data: {
+            role,
+            receivesLeads: role === 'sales',
+            availableForLeads: role === 'sales',
+          },
+        })
+      : await db.membership.create({
+          data: {
+            organizationId: auth!.organizationId,
+            userId: user.id,
+            role,
+            receivesLeads: role === 'sales',
+            availableForLeads: role === 'sales',
+          },
+        });
 
     await logAuditEvent({
       organizationId: auth!.organizationId,
