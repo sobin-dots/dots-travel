@@ -69,8 +69,9 @@ export function buildMetaOAuthDialogUrl(options: {
   state: string;
   redirectUri: string;
   scopes?: readonly string[];
+  configId?: string;
 }): string {
-  const { appId, graphVersion } = getMetaAppConfig();
+  const { appId, graphVersion, loginConfigId } = getMetaAppConfig();
   if (!appId) {
     throw new Error('META_APP_ID is not configured');
   }
@@ -79,8 +80,16 @@ export function buildMetaOAuthDialogUrl(options: {
   url.searchParams.set('redirect_uri', options.redirectUri);
   url.searchParams.set('state', options.state);
   url.searchParams.set('response_type', 'code');
-  url.searchParams.set('auth_type', 'rerequest');
-  url.searchParams.set('scope', (options.scopes || META_OAUTH_SCOPES).join(','));
+
+  const effectiveConfigId = (options.configId ?? loginConfigId).trim();
+  if (effectiveConfigId) {
+    url.searchParams.set('config_id', effectiveConfigId);
+    url.searchParams.set('override_default_response_type', 'true');
+  } else {
+    url.searchParams.set('auth_type', 'rerequest');
+    url.searchParams.set('scope', (options.scopes || META_OAUTH_SCOPES).join(','));
+  }
+
   return url.toString();
 }
 

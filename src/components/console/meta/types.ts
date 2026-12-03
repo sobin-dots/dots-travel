@@ -36,6 +36,8 @@ export interface MetaStatusDto {
   webhookUrl: string;
   dataDeletionUrl: string;
   deauthorizeUrl: string;
+  privacyPolicyUrl: string;
+  termsUrl: string;
   accounts: MetaAccountDto[];
   connections: MetaConnectionDto[];
   missingScopes: string[];

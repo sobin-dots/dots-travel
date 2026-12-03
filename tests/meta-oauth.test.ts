@@ -13,12 +13,14 @@ const ORIGINAL_ENV = {
   META_APP_ID: process.env.META_APP_ID,
   META_APP_SECRET: process.env.META_APP_SECRET,
   META_GRAPH_VERSION: process.env.META_GRAPH_VERSION,
+  META_LOGIN_CONFIG_ID: process.env.META_LOGIN_CONFIG_ID,
 };
 
 afterEach(() => {
   process.env.META_APP_ID = ORIGINAL_ENV.META_APP_ID;
   process.env.META_APP_SECRET = ORIGINAL_ENV.META_APP_SECRET;
   process.env.META_GRAPH_VERSION = ORIGINAL_ENV.META_GRAPH_VERSION;
+  process.env.META_LOGIN_CONFIG_ID = ORIGINAL_ENV.META_LOGIN_CONFIG_ID;
 });
 
 function createSignedRequest(payload: Record<string, unknown>, secret: string): string {
@@ -64,6 +66,7 @@ describe('Meta OAuth state, dialog URL, and signed_request verification', () => 
   it('builds Facebook Login OAuth URL with expected redirect URI, state, and scopes', () => {
     process.env.META_APP_ID = '1234567890';
     process.env.META_GRAPH_VERSION = 'v22.0';
+    delete process.env.META_LOGIN_CONFIG_ID;
 
     const url = new URL(
       buildMetaOAuthDialogUrl({
@@ -80,6 +83,26 @@ describe('Meta OAuth state, dialog URL, and signed_request verification', () => 
     );
     expect(url.searchParams.get('state')).toBe('state_token_abc');
     expect(url.searchParams.get('scope')).toBe(META_OAUTH_SCOPES.join(','));
+    expect(META_OAUTH_SCOPES).toContain('ads_management');
+    expect(META_OAUTH_SCOPES).toContain('pages_manage_ads');
+    expect(META_OAUTH_SCOPES).toContain('leads_retrieval');
+  });
+
+  it('uses config_id and override_default_response_type when META_LOGIN_CONFIG_ID is configured', () => {
+    process.env.META_APP_ID = '1234567890';
+    process.env.META_GRAPH_VERSION = 'v22.0';
+    process.env.META_LOGIN_CONFIG_ID = '987654321098765';
+
+    const url = new URL(
+      buildMetaOAuthDialogUrl({
+        state: 'state_token_cfg',
+        redirectUri: 'https://ta.zowiz.ai/api/v1/meta/oauth/callback',
+      })
+    );
+
+    expect(url.searchParams.get('config_id')).toBe('987654321098765');
+    expect(url.searchParams.get('override_default_response_type')).toBe('true');
+    expect(url.searchParams.get('scope')).toBeNull();
   });
 
   it('verifies Meta signed_request HMAC-SHA256 and rejects tampered/invalid requests', () => {
