@@ -700,7 +700,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
 
     const results = await Promise.all([
       safeJson('/api/v1/numbers'),
-      safeJson('/api/v1/calls'),
+      safeJson('/api/v1/calls?limit=100'),
       safeJson('/api/v1/messages/threads'),
       safeJson('/api/v1/recordings'),
       Promise.resolve({ objects: [] }),

@@ -43,6 +43,22 @@ export default function SalesDashboardPage() {
 
   const [activeTab, setActiveTab] = useState<'today' | 'upcoming' | 'missed' | 'completed'>('today');
   const [todaySubFilter, setTodaySubFilter] = useState<'all' | 'overdue' | 'ontrack'>('all');
+  const [sevenDayCalls, setSevenDayCalls] = useState<any[] | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    authFetch('/api/v1/calls?dateRange=7d')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.objects)) {
+          setSevenDayCalls(data.objects);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authFetch, calls.length]);
   const [selectedStaffId, setSelectedStaffId] = useState<string>('all');
   const [reschedulingLeadId, setReschedulingLeadId] = useState<string | null>(null);
   const [newFollowUpDate, setNewFollowUpDate] = useState('');
@@ -170,16 +186,17 @@ export default function SalesDashboardPage() {
   }, [myLeads]);
 
   // 4. Calls Filtered by selected staff or whole agency
+  const callSource = sevenDayCalls ?? calls;
   const filteredCalls = useMemo(() => {
-    if (isAllAgency) return calls;
-    return calls.filter((c) => {
+    if (isAllAgency) return callSource;
+    return callSource.filter((c) => {
       const from = (c.from || '').replace(/[\s\-\(\)]/g, '');
       const to = (c.to || '').replace(/[\s\-\(\)]/g, '');
       const matchesPhone = myAssignedPhones.has(from) || myAssignedPhones.has(to);
       const matchesAssigned = c.assignedToId && (c.assignedToId === effectiveStaffId || c.assignedToId === currentUser?.id);
       return matchesAssigned || matchesPhone;
     });
-  }, [calls, isAllAgency, effectiveStaffId, currentUser?.id, myAssignedPhones]);
+  }, [callSource, isAllAgency, effectiveStaffId, currentUser?.id, myAssignedPhones]);
 
   const missedCalls = useMemo(() => {
     return filteredCalls.filter((c) => {
