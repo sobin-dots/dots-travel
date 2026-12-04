@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Compass,
   ChevronDown,
@@ -80,15 +80,27 @@ function getLeadCustomerPhone(lead: any): string {
 }
 
 function LeadUrlParamHandler() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { handleSelectLead, selectedLead } = useConsole();
   const leadId = searchParams.get('leadId');
+  const handledLeadIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (leadId && (!selectedLead || selectedLead.id !== leadId)) {
+    if (!leadId) {
+      handledLeadIdRef.current = null;
+      return;
+    }
+    if (handledLeadIdRef.current === leadId) return;
+    handledLeadIdRef.current = leadId;
+    if (!selectedLead || selectedLead.id !== leadId) {
       handleSelectLead(leadId);
     }
-  }, [leadId, selectedLead?.id, handleSelectLead]);
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete('leadId');
+    const query = nextParams.toString();
+    router.replace(query ? `/console/leads?${query}` : '/console/leads', { scroll: false });
+  }, [leadId, selectedLead, handleSelectLead, router, searchParams]);
 
   return null;
 }

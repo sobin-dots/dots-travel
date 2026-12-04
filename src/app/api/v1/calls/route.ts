@@ -25,6 +25,7 @@ export async function GET(req: NextRequest) {
   const contactPhone = (url.searchParams.get('contactPhone') || '').trim();
   const staffUserId = (url.searchParams.get('staffUserId') || '').trim();
   const syncParam = url.searchParams.get('sync');
+  const dateRange = url.searchParams.get('dateRange') || '';
   const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || '20'), 1), 100);
   const offset = Math.max(Number(url.searchParams.get('offset') || '0'), 0);
 
@@ -33,6 +34,12 @@ export async function GET(req: NextRequest) {
     await syncRecentOrgCallsFromPlivo(orgId, { force: true });
   }
   const andConditions: any[] = [{ organizationId: orgId }];
+  if (dateRange === '7d') {
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+    sevenDaysAgo.setHours(0, 0, 0, 0);
+    andConditions.push({ startedAt: { gte: sevenDaysAgo } });
+  }
 
   if (status) andConditions.push({ status });
   if (direction) andConditions.push({ direction });
@@ -181,8 +188,7 @@ export async function GET(req: NextRequest) {
         },
       },
       orderBy: { startedAt: 'desc' },
-      take: limit,
-      skip: offset,
+      ...(dateRange === '7d' ? {} : { take: limit, skip: offset }),
     }),
     db.call.count({ where }),
   ]);

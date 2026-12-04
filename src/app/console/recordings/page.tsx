@@ -20,6 +20,7 @@ export default function RecordingsPage() {
   const [pagedRecordings, setPagedRecordings] = useState<any[]>(recordings);
   const [totalCount, setTotalCount] = useState<number>(recordingsTotalCount || recordings.length);
   const [loadingPage, setLoadingPage] = useState(false);
+  const [audioDurations, setAudioDurations] = useState<Record<string, number>>({});
 
   const fetchRecordingsPage = useCallback(async (targetPage: number, limit: number) => {
     setLoadingPage(true);
@@ -111,6 +112,16 @@ export default function RecordingsPage() {
               })
               : null;
 
+            const displayDuration =
+              audioDurations[rec.id] ??
+              (rec.durationSeconds && rec.durationSeconds > 0 ? rec.durationSeconds : null);
+            const formattedDuration =
+              displayDuration === null
+                ? '—'
+                : displayDuration >= 60
+                ? `${Math.floor(displayDuration / 60)}m ${displayDuration % 60}s`
+                : `${displayDuration}s`;
+
             return (
               <div key={rec.id} className="bg-zinc-900/40 border border-zinc-800/80 rounded-xl p-4 sm:p-5 space-y-3.5">
                 <div className="flex items-start justify-between gap-2">
@@ -124,7 +135,7 @@ export default function RecordingsPage() {
                         </span>
                       )}
                       {formattedDate && <span>•</span>}
-                      <span className="text-zinc-500">Duration: {rec.durationSeconds || 45}s</span>
+                      <span className="text-zinc-500">Duration: {formattedDuration}</span>
                       {rec.call && (
                         <>
                           <span className="text-zinc-600">•</span>
@@ -140,7 +151,17 @@ export default function RecordingsPage() {
 
                 {/* Inline HTML5 Audio Player via Signed Proxy URL */}
                 <div className="bg-zinc-950 p-2.5 sm:p-3 rounded-lg border border-zinc-800">
-                  <audio controls className="w-full h-8" src={rec.streamUrl}>
+                  <audio
+                    controls
+                    className="w-full h-8"
+                    src={rec.streamUrl}
+                    onLoadedMetadata={(e) => {
+                      const d = e.currentTarget.duration;
+                      if (Number.isFinite(d) && d > 0) {
+                        setAudioDurations((prev) => ({ ...prev, [rec.id]: Math.round(d) }));
+                      }
+                    }}
+                  >
                     Your browser does not support audio element.
                   </audio>
                 </div>
