@@ -23,7 +23,12 @@ export async function POST(req: NextRequest) {
     params.RecordingDuration ??
     params.rounded_recording_duration ??
     (params.recording_duration_ms ? Math.round(Number(params.recording_duration_ms) / 1000) : undefined);
-  const duration = rawDurationSec !== undefined ? Number(rawDurationSec) : undefined;
+  const parsedDuration = rawDurationSec !== undefined ? Number(rawDurationSec) : undefined;
+  const isNonPositive = parsedDuration !== undefined && Number.isFinite(parsedDuration) && parsedDuration <= 0;
+  const duration =
+    parsedDuration !== undefined && Number.isFinite(parsedDuration) && parsedDuration > 0
+      ? Math.round(parsedDuration)
+      : undefined;
   const callId = req.nextUrl.searchParams.get('callId');
   const callUuid = req.nextUrl.searchParams.get('callUuid') || params.call_uuid || params.CallUUID;
   const organizationHint = req.nextUrl.searchParams.get('orgId') || undefined;
@@ -52,12 +57,12 @@ export async function POST(req: NextRequest) {
       (r) => r.plivoRecordingId !== recordingId && (r.durationSeconds ?? 0) > 0
     );
 
-    if (duration !== undefined && duration <= 0 && hasValidRecording) {
+    if (isNonPositive && hasValidRecording) {
       return NextResponse.json({ status: 'ignored_empty_recording' }, { status: 200 });
     }
 
     // Remove empty session placeholders when usable audio arrives.
-    if (duration === undefined || duration > 0) {
+    if (!isNonPositive) {
       const emptyRecIds = existingRecordings
         .filter((r) => r.plivoRecordingId !== recordingId && (r.durationSeconds ?? 0) <= 0)
         .map((r) => r.id);
@@ -79,7 +84,7 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    if (call.transcriptionEnabled && (duration === undefined || duration > 0)) {
+    if (call.transcriptionEnabled && !isNonPositive) {
       transcribeAudioFromUrl(recordingUrl, { organizationId })
         .then(async (whisperResult) => {
           if (!whisperResult.text) return;
