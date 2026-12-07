@@ -1152,14 +1152,14 @@ export function LeadDetailDrawer() {
       <div className="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-6xl max-h-[96vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-4 sm:px-6 py-3 border-b border-zinc-800 bg-zinc-900/90 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white shadow-lg shadow-indigo-500/20">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white shadow-lg shadow-indigo-500/20 shrink-0">
               <Compass className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2.5">
-                <h3 className="text-base font-bold text-white tracking-tight">{selectedLead.title}</h3>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 font-semibold uppercase">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <h3 title={selectedLead.title} className="text-base font-bold text-white tracking-tight truncate">{selectedLead.title}</h3>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 font-semibold uppercase shrink-0">
                   {selectedLead.stage || 'new_inquiry'}
                 </span>
               </div>
@@ -1189,7 +1189,7 @@ export function LeadDetailDrawer() {
           </div>
 
           {/* PDF Downloads & Close */}
-          <div className="flex items-center gap-2 flex-wrap self-end md:self-auto">
+          <div className="flex items-center gap-2 flex-wrap self-end md:self-auto shrink-0">
             <label className="text-xs text-zinc-400">Download format<select aria-label="Itinerary download format" value={downloadFormat} onChange={e => setDownloadFormat(e.target.value)} className="ml-2 rounded border border-zinc-700 bg-zinc-900 p-1"><option value="pdf">PDF</option><option value="docx">Word (.docx)</option></select></label>
             <a
               href={leadItineraryIssue(selectedLead) || savingParams || manualEditInProgress ? undefined : downloadFormat === 'docx' ? `/api/v1/leads/${selectedLead.id}/export?format=docx&token=${bearerToken}` : `/api/v1/leads/${selectedLead.id}/pdf?token=${bearerToken}`}
