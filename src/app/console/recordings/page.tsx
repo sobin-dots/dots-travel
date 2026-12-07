@@ -144,9 +144,22 @@ export default function RecordingsPage() {
                       )}
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded text-[10px] font-medium shrink-0">
-                    {rec.status}
-                  </span>
+                  {(() => {
+                    const badgeStatus = rec.call?.status || rec.status;
+                    const badgeClass =
+                      badgeStatus === 'completed'
+                        ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
+                        : badgeStatus === 'busy' || badgeStatus === 'no-answer'
+                        ? 'bg-amber-500/10 border-amber-500/20 text-amber-400'
+                        : badgeStatus === 'failed' || badgeStatus === 'canceled'
+                        ? 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+                        : 'bg-zinc-800 border-zinc-700 text-zinc-300';
+                    return (
+                      <span className={`px-2 py-0.5 border rounded text-[10px] font-medium shrink-0 ${badgeClass}`}>
+                        {badgeStatus}
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 {/* Inline HTML5 Audio Player via Signed Proxy URL */}
