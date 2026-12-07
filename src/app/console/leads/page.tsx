@@ -479,11 +479,11 @@ export default function LeadsPage() {
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-right space-x-2 whitespace-nowrap">
-                          {lead.contact?.phone && (
+                          {customerPhone && customerPhone !== '—' && (
                             <button
                               type="button"
                               onClick={() => {
-                                setCallDestination(lead.contact.phone);
+                                setCallDestination(customerPhone);
                                 if (!callForwardTo) {
                                   setCallMode('browser');
                                 } else {
