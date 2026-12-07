@@ -96,7 +96,7 @@ export async function PATCH(req: NextRequest, context: Context) {
           leadUpdateData.destination = rest.city || null;
         }
         if (rest.numberOfAdults !== undefined) {
-          leadUpdateData.headcountAdults = rest.numberOfAdults ?? 2;
+          leadUpdateData.headcountAdults = rest.numberOfAdults ?? 1;
         }
         if (rest.numberOfChildren !== undefined) {
           leadUpdateData.headcountChildren = rest.numberOfChildren ?? 0;

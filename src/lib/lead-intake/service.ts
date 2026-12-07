@@ -94,7 +94,7 @@ export async function createEnquiry(
   return tx.lead.create({ data: {
     ...fields, organizationId, source, title: title || `${name} — ${destination || 'Travel enquiry'}`,
     destination: destination || undefined,
-    headcountAdults: numberOfAdults ?? 2,
+    headcountAdults: numberOfAdults ?? 1,
     contactId: contact?.id, customerEmail: email || contact?.email, itinerary: '', status: 'draft', createdAt: receivedAt,
     headcountChildren: numberOfChildren ?? 0,
     specialRequests: specialRequirements,

@@ -566,7 +566,7 @@ model Lead {
   departureDate        DateTime?
   returnDate           DateTime?
   durationDays         Int?
-  headcountAdults      Int       @default(2)
+  headcountAdults      Int       @default(1)
   headcountChildren    Int       @default(0)
   headcountInfants     Int       @default(0)
   targetBudget         Decimal?  @db.Decimal(12, 2)

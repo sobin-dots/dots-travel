@@ -25,7 +25,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       if (changes.destination !== undefined || changes.numberOfAdults !== undefined || changes.numberOfChildren !== undefined) {
         const leadSyncData: Record<string, unknown> = {};
         if (changes.destination !== undefined) leadSyncData.destination = changes.destination || null;
-        if (changes.numberOfAdults !== undefined) leadSyncData.headcountAdults = changes.numberOfAdults ?? 2;
+        if (changes.numberOfAdults !== undefined) leadSyncData.headcountAdults = changes.numberOfAdults ?? 1;
         if (changes.numberOfChildren !== undefined) leadSyncData.headcountChildren = changes.numberOfChildren ?? 0;
         await tx.lead.updateMany({
           where: { contactId: id, organizationId: auth!.organizationId },

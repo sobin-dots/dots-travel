@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
           itinerary: '',
           status: 'draft',
           createdAt: createdDate,
-          headcountAdults: contact.numberOfAdults ?? 2,
+          headcountAdults: contact.numberOfAdults ?? 1,
           headcountChildren: contact.numberOfChildren ?? 0,
           specialRequests: contact.specialRequirements || null,
           firstContactDueAt: new Date(createdDate.getTime() + firstContactMinutes * 60_000),

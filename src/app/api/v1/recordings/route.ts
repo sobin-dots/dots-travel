@@ -34,6 +34,7 @@ export async function GET(req: NextRequest) {
             from: true,
             to: true,
             direction: true,
+            status: true,
             startedAt: true,
           },
         },
