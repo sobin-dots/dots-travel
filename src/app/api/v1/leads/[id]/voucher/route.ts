@@ -48,7 +48,7 @@ export async function GET(
       destination: lead.destination || 'Curated Destination',
       departureDate: lead.departureDate || undefined,
       returnDate: lead.returnDate || undefined,
-      headcountAdults: lead.headcountAdults || 2,
+      headcountAdults: lead.headcountAdults || 1,
       headcountChildren: lead.headcountChildren || 0,
       hotelTier: lead.hotelTier || undefined,
       flights: lead.tripFlights.map((f) => ({

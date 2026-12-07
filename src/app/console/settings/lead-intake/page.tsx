@@ -900,7 +900,7 @@ export default function LeadIntakeSettings() {
                                 </button>
                               )}
 
-                              {s.leadId && (
+                              {s.leadId ? (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenLead(s.leadId!)}
@@ -909,7 +909,11 @@ export default function LeadIntakeSettings() {
                                   Open Lead
                                   <ExternalLink className="w-3 h-3" />
                                 </button>
-                              )}
+                              ) : (s.status === 'processed' || s.status === 'completed') ? (
+                                <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-zinc-900 border border-zinc-800 text-zinc-500">
+                                  Lead deleted
+                                </span>
+                              ) : null}
                             </div>
                           </td>
                         </tr>

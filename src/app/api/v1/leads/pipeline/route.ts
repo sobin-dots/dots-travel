@@ -85,7 +85,7 @@ export async function GET(req: NextRequest) {
         hasSupplierQuote,
         targetBudget: hasSupplierQuote && lead.targetBudget ? Number(lead.targetBudget) : null,
         durationDays: lead.durationDays || 5,
-        partySize: (lead.headcountAdults || 2) + (lead.headcountChildren || 0),
+        partySize: (lead.headcountAdults || 1) + (lead.headcountChildren || 0),
         qualificationScore: meta.qualificationScore || 75,
         hotelTier: lead.hotelTier,
         departureDate: lead.departureDate,

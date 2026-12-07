@@ -1169,7 +1169,7 @@ export function LeadDetailDrawer() {
                 <span className="text-zinc-400 font-mono text-[11px]">#{selectedLead.id.slice(0, 8)}</span>
                 <span className="text-zinc-600">•</span>
                 <span className="text-zinc-300 font-mono text-[11px]">
-                  {selectedLead.durationDays || 5} Days • {selectedLead.headcountAdults || 2} Adults
+                  {selectedLead.durationDays || 5} Days • {selectedLead.headcountAdults || 1} Adults
                   {selectedLead.headcountChildren > 0 ? `, ${selectedLead.headcountChildren} Children` : ''}
                 </span>
                 {supplierQuotes.length > 0 && (
@@ -1334,7 +1334,7 @@ export function LeadDetailDrawer() {
                       Client Details
                     </span>
                     <span className="text-[10px] font-mono text-zinc-500">
-                      Party: {selectedLead.headcountAdults || 2} Adults
+                      Party: {selectedLead.headcountAdults || 1} Adults
                       {selectedLead.headcountChildren > 0 ? `, ${selectedLead.headcountChildren} Children` : ''}
                       {selectedLead.headcountInfants > 0 ? `, ${selectedLead.headcountInfants} Infants` : ''}
                     </span>

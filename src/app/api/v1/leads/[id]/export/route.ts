@@ -34,7 +34,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     const title = comparison ? `${lead.title} — Budget comparison` : lead.title;
     const days = lead.durationDays || 1;
     const nights = Math.max(0, days - 1);
-    const adults = lead.headcountAdults || 2;
+    const adults = lead.headcountAdults || 1;
     const childrenCount = lead.headcountChildren || 0;
     const partyParts = [`${adults} Adult${adults === 1 ? '' : 's'}`];
     if (childrenCount > 0) partyParts.push(`${childrenCount} Child${childrenCount === 1 ? '' : 'ren'}`);

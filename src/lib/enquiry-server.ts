@@ -122,7 +122,7 @@ export async function createEnquiryContact(tx: Prisma.TransactionClient, organiz
       itinerary: '',
       status: 'draft',
       createdAt: now,
-      headcountAdults: input.numberOfAdults ?? 2,
+      headcountAdults: input.numberOfAdults ?? 1,
       headcountChildren: input.numberOfChildren ?? 0,
       specialRequests: input.specialRequirements || null,
       firstContactDueAt: new Date(now.getTime() + firstContactMinutes * 60_000),
