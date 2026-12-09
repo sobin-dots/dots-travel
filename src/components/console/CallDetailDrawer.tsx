@@ -187,7 +187,7 @@ export function CallDetailDrawer() {
         )}
 
         {/* Live Controls if Call is in-progress */}
-        {selectedCallDetail.status === 'in-progress' && (
+        {selectedCallDetail.status === 'in-progress' && !selectedCallDetail.endedAt && (
           <div className="bg-zinc-950 p-4 rounded-xl border border-indigo-500/30 space-y-3 text-xs">
             <div className="font-bold text-indigo-400 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />

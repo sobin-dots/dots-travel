@@ -84,7 +84,8 @@ export default function SalesDashboardPage() {
   }, [leadsList, currentUser?.id, isElevated, selectedStaffId]);
 
   const getStaffName = (assignedToId?: string | null) => {
-    if (!assignedToId || assignedToId === 'all') return 'All Staff';
+    if (assignedToId === 'all') return 'All Staff';
+    if (!assignedToId) return 'Unassigned';
     const found = staffList?.find((s) => s.id === assignedToId || s.userId === assignedToId);
     return found?.name || found?.email || 'Sales Specialist';
   };
