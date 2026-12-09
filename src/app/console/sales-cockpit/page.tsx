@@ -54,7 +54,7 @@ export default function SalesDashboardPage() {
           setSevenDayCalls(data.objects);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };
@@ -84,7 +84,8 @@ export default function SalesDashboardPage() {
   }, [leadsList, currentUser?.id, isElevated, selectedStaffId]);
 
   const getStaffName = (assignedToId?: string | null) => {
-    if (!assignedToId || assignedToId === 'all') return 'All Staff';
+    if (assignedToId === 'all') return 'All Staff';
+    if (!assignedToId) return 'Unassigned';
     const found = staffList?.find((s) => s.id === assignedToId || s.userId === assignedToId);
     return found?.name || found?.email || 'Sales Specialist';
   };
@@ -469,7 +470,7 @@ export default function SalesDashboardPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-7xl pb-12">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
         <div>

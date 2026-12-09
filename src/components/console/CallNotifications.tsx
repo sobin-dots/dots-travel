@@ -124,7 +124,7 @@ export function CallNotifications() {
       </button>
     )}
     {phoneReady && presenceError && <span className="max-w-64 text-amber-300 lg:hidden" role="alert">{presenceError}</span>}
-    {phoneReady && readiness && !readiness.canReceiveAssignedCalls && !readiness.busy && <span className="max-w-64 text-amber-300">{readiness.reason}</span>}
+    {phoneReady && readiness && !readiness.canReceiveAssignedCalls && !readiness.busy && <span className="hidden md:inline max-w-64 text-amber-300">{readiness.reason}</span>}
     {permission !== 'granted' && permission !== 'unsupported' && <button type="button" className="rounded border border-zinc-700 px-2 py-1 text-indigo-300" title="Allow desktop call alerts while the application is open in the background" onClick={async () => {
       try { const result = await Notification.requestPermission(); setPermission(result); setError(result === 'denied' ? 'Call alerts are blocked. Allow notifications in your browser site settings.' : ''); }
       catch { setError('Notifications require HTTPS or localhost and a supported browser.'); }

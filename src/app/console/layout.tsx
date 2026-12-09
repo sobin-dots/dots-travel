@@ -13,11 +13,21 @@ import { GlobalModals } from '@/components/console/GlobalModals';
 import { patchPlivoSDK } from '@/lib/telephony/plivo-shim';
 
 function ConsoleLayoutContent({ children }: { children: React.ReactNode }) {
-  const { initWebPhone } = useConsole();
+  const { initWebPhone, currentOrg, webPhoneStatus } = useConsole();
+  const showMobileCallRoutingBanner =
+    webPhoneStatus === 'ready' &&
+    currentOrg?.role &&
+    currentOrg.role !== 'sales' &&
+    currentOrg.role !== 'operator';
 
   return (
-    <div className="min-h-screen bg-black text-zinc-100 flex flex-col font-sans">
+    <div className="min-h-screen bg-black text-zinc-100 flex flex-col font-sans overflow-x-hidden">
       <ConsoleHeader />
+      {showMobileCallRoutingBanner && (
+        <div className="md:hidden px-3 py-1 bg-amber-950/40 border-b border-amber-500/20 text-[11px] text-amber-300 text-center">
+          Incoming calls are routed to Sales and Operators
+        </div>
+      )}
       <div className="flex-1 flex overflow-hidden">
         <ConsoleSidebar />
         <main className="flex-1 overflow-y-auto p-3.5 sm:p-6 lg:p-8 bg-zinc-950/50 min-w-0">

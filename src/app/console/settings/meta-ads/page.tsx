@@ -520,24 +520,33 @@ export default function MetaAdsSettingsPage() {
   );
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-16">
+    <div className="max-w-6xl space-y-6 pb-16">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-800/80 pb-5">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#1877F2]/20 border border-[#1877F2]/40 flex items-center justify-center text-[#5EA2FF]">
-            <Megaphone className="w-5 h-5" />
+        <div>
+          <div className="flex items-center gap-2 text-xs text-zinc-500 mb-1.5">
+            <Link href="/console/settings" className="hover:text-zinc-300 transition">
+              Settings Domain
+            </Link>
+            <span className="text-zinc-600">&gt;</span>
+            <span className="text-indigo-400 font-medium">Meta Ads</span>
           </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">
-              Get started with Ad Manager
-            </h1>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Connect Facebook, pick your Meta ad account &amp; Pages, and capture Lead Ads straight into{' '}
-              <Link href="/console/contacts" className="text-indigo-400 hover:underline">
-                Enquiries
-              </Link>
-              .
-            </p>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#1877F2]/20 border border-[#1877F2]/40 flex items-center justify-center text-[#5EA2FF]">
+              <Megaphone className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-white">
+                Get started with Ad Manager
+              </h1>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Connect Facebook, pick your Meta ad account &amp; Pages, and capture Lead Ads straight into{' '}
+                <Link href="/console/contacts" className="text-indigo-400 hover:underline">
+                  Enquiries
+                </Link>
+                .
+              </p>
+            </div>
           </div>
         </div>
 

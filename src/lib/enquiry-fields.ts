@@ -45,6 +45,7 @@ export const STANDARD_LEAD_SOURCES = [
   'Referral',
   'Walk-in',
   'Direct',
+  'Bulk upload',
 ] as const;
 
 export const LEAD_SOURCES = [
@@ -180,6 +181,9 @@ const OTHER_SYNONYMS = new Set([
 ]);
 
 const SOURCE_ALIASES: Record<string, StandardLeadSource> = {
+  bulkupload: 'Bulk upload',
+  bulkimport: 'Bulk upload',
+  csvimport: 'Bulk upload',
   websiteform: 'Website Form',
   website: 'Website Form',
   webform: 'Website Form',
@@ -487,6 +491,10 @@ export function resolveContactSource(item: Record<string, any>): NormalizedSourc
   const sourceTag = tags.find((t: string) => typeof t === 'string' && t.toLowerCase().startsWith('source:'));
   if (sourceTag) {
     return normalizeLeadSource(sourceTag.slice(7));
+  }
+  const leadSource = Array.isArray(item?.leads) ? item.leads[0]?.source : undefined;
+  if (leadSource && typeof leadSource === 'string' && leadSource.trim()) {
+    return normalizeLeadSource(leadSource);
   }
   return normalizeLeadSource('');
 }

@@ -51,14 +51,12 @@ export function ConsoleSidebar() {
     ...(currentOrg?.role && currentOrg.role !== 'viewer'
       ? [{ href: '/console/sales-cockpit', label: 'Sales Cockpit', icon: TrendingUp }]
       : []),
-    ...(currentOrg?.role === 'owner' || currentOrg?.role === 'admin'
-      ? [{
-        href: '/console/calls',
-        label: 'Calls',
-        icon: Phone,
-        badge: calls.filter((c) => c.status === 'in-progress').length || undefined,
-      }]
-      : []),
+    {
+      href: '/console/calls',
+      label: 'Calls',
+      icon: Phone,
+      badge: calls.filter((c) => c.status === 'in-progress').length || undefined,
+    },
     { href: '/console/leads', label: 'Leads & Itineraries', icon: Compass, count: leadsList.length },
     // { href: '/console/enquiries', label: 'Lead Inbox', icon: Inbox },
     ...(!isSalesStaff ? [{ href: '/console/suppliers', label: 'Suppliers', icon: Building2, count: suppliersList.length }] : []),

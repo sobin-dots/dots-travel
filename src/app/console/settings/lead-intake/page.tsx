@@ -7,6 +7,7 @@ import { useConsole } from '@/context/ConsoleContext';
 import {
   Inbox,
   CheckCircle2,
+  ChevronRight,
   AlertCircle,
   Clock,
   RefreshCw,
@@ -482,10 +483,17 @@ export default function LeadIntakeSettings() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6 pb-16">
+    <div className="max-w-6xl space-y-6 pb-16">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800/80 pb-5">
         <div>
+          <div className="flex items-center gap-2 text-xs text-zinc-500 mb-1.5">
+            <Link href="/console/settings" className="hover:text-zinc-300 transition">
+              Settings Domain
+            </Link>
+            <ChevronRight className="w-3 h-3 text-zinc-600" />
+            <span className="text-indigo-400 font-medium">Lead Intake &amp; Webhooks</span>
+          </div>
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center shadow-lg shadow-indigo-950/40">
               <Inbox className="w-5 h-5 text-white" />
@@ -1616,10 +1624,10 @@ ${JSON.stringify(samplePayload, null, 2)}`;
             <div>
               <h3 className="font-semibold text-white text-sm flex items-center gap-2">
                 <Clock className="w-4 h-4 text-indigo-400" />
-                First-Contact Deadline (SLA)
+                First-Contact SLA
               </h3>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Target time limit for agents to make first contact with incoming leads.
+                Target time for agents to contact new leads.
               </p>
             </div>
             <form
@@ -1652,19 +1660,21 @@ ${JSON.stringify(samplePayload, null, 2)}`;
           </div>
 
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-white text-sm flex items-center gap-2">
-                <Users className="w-4 h-4 text-indigo-400" />
-                Enrolled Team Members & Lead Routing
-              </h3>
-              <p className="text-xs text-zinc-400 mt-1">
-                Sales and Operator staff with <span className="text-zinc-200 font-medium">Receives Leads</span> enabled appear in enquiry assignment, lead round-robin, and incoming-call rotation. A busy or offline phone only affects incoming calls.
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="font-semibold text-white text-sm flex items-center gap-2">
+                  <Users className="w-4 h-4 text-indigo-400" />
+                  Team Routing & Lead Assignment
+                </h3>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Staff with <span className="text-zinc-200 font-medium">Receives Leads</span> enabled join lead and call rotation (phone status only affects calls).
+                </p>
+              </div>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => load().catch((e) => setError(e.message))}
-                className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                className="text-xs text-indigo-400 hover:text-indigo-300 transition shrink-0 self-start sm:self-auto"
               >
                 Refresh Phone Status
               </button>
