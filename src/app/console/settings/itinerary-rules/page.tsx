@@ -742,7 +742,7 @@ export default function ItineraryRulesPage() {
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-                Establish operational directives, pacing mandates, and luxury standards. Active rules are injected directly into DeepSeek & OpenAI system and prompt contexts during itinerary synthesis.
+                Define pacing, standards, and operational rules—active rules are automatically applied during AI itinerary generation.
               </p>
             </div>
           </div>

@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import {
+  ChevronLeft,
+  ChevronRight,
   Shield,
   Phone,
   Mic,
@@ -45,6 +47,61 @@ const PRESET_BRAND_COLORS = [
   { name: 'Royal Violet', hex: '#7c3aed' },
   { name: 'Bespoke Bronze', hex: '#92400e' },
 ];
+
+function SettingsTabNavWithArrows({ children }: { children: React.ReactNode }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollState = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollState();
+    window.addEventListener('resize', updateScrollState);
+    return () => window.removeEventListener('resize', updateScrollState);
+  }, [updateScrollState]);
+
+  const scrollTabs = (dir: 'left' | 'right') => {
+    scrollRef.current?.scrollBy({ left: dir === 'left' ? -240 : 240, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="relative border-b border-zinc-800 flex items-center">
+      {canScrollLeft && (
+        <button
+          type="button"
+          onClick={() => scrollTabs('left')}
+          aria-label="Scroll settings tabs left"
+          className="absolute left-0 z-10 p-1.5 rounded-lg bg-zinc-900/95 border border-zinc-700/80 text-zinc-300 hover:text-white hover:bg-zinc-800 shadow-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+      )}
+      <div
+        ref={scrollRef}
+        onScroll={updateScrollState}
+        className="flex items-center gap-1.5 pb-px overflow-x-auto text-xs w-full [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {children}
+      </div>
+      {canScrollRight && (
+        <button
+          type="button"
+          onClick={() => scrollTabs('right')}
+          aria-label="Scroll settings tabs right"
+          className="absolute right-0 z-10 p-1.5 rounded-lg bg-zinc-900/95 border border-zinc-700/80 text-zinc-300 hover:text-white hover:bg-zinc-800 shadow-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 export default function SettingsPage() {
   const {
@@ -630,7 +687,7 @@ Fallback Answer URL (POST): ${plivoFallbackAnswerUrl}`;
       </div>
 
       {/* Settings Navigation Tabs */}
-      <div className="flex items-center gap-1.5 border-b border-zinc-800 pb-px overflow-x-auto text-xs">
+      <SettingsTabNavWithArrows>
         <button
           type="button"
           onClick={() => setActiveTab('organization')}
@@ -713,7 +770,7 @@ Fallback Answer URL (POST): ${plivoFallbackAnswerUrl}`;
             Open &rarr;
           </span>
         </Link>
-      </div>
+      </SettingsTabNavWithArrows>
 
       {/* ───────────────────────────────────────────────────────────── */}
       {/* TAB 0: ORGANIZATION PROFILE & ITINERARY LETTERHEAD */}
@@ -1064,11 +1121,10 @@ Fallback Answer URL (POST): ${plivoFallbackAnswerUrl}`;
                             type="button"
                             onClick={() => setOrgBrandColor(preset.hex)}
                             title={preset.name}
-                            className={`group relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition cursor-pointer ${
-                              isSelected
-                                ? 'bg-zinc-800 border-white/40 text-white shadow-sm ring-1 ring-white/20'
-                                : 'bg-zinc-900/80 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
-                            }`}
+                            className={`group relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition cursor-pointer ${isSelected
+                              ? 'bg-zinc-800 border-white/40 text-white shadow-sm ring-1 ring-white/20'
+                              : 'bg-zinc-900/80 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                              }`}
                           >
                             <span
                               className="w-3.5 h-3.5 rounded-md border border-black/20 shrink-0"

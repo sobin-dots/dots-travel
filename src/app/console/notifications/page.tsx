@@ -126,21 +126,19 @@ export default function NotificationsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 space-y-6">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-zinc-800/80">
         <div>
-          <div className="flex items-center gap-2 text-xs text-zinc-400 mb-1">
+          {/* <div className="flex items-center gap-2 text-xs text-zinc-400 mb-1">
             <Link href="/console" className="hover:text-zinc-200 transition">
               Console
             </Link>
             <span>/</span>
             <span className="text-zinc-200 font-medium">Notifications</span>
-          </div>
+          </div> */}
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-gradient-to-tr from-indigo-600/30 to-violet-500/20 border border-indigo-500/30 text-indigo-400">
-              <Bell className="w-5 h-5" />
-            </div>
+            <Bell className="w-5 h-5 text-indigo-400" />
             Task Notifications
           </h1>
           <p className="text-xs sm:text-sm text-zinc-400 mt-1">
@@ -181,8 +179,8 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => setActiveFilter('all')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'all'
-                ? 'bg-zinc-800 text-white border border-zinc-700'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
+              ? 'bg-zinc-800 text-white border border-zinc-700'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
               }`}
           >
             All
@@ -195,8 +193,8 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => setActiveFilter('unread')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'unread'
-                ? 'bg-zinc-800 text-white border border-zinc-700'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
+              ? 'bg-zinc-800 text-white border border-zinc-700'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
               }`}
           >
             Unread
@@ -211,8 +209,8 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => setActiveFilter('task_overdue')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'task_overdue'
-                ? 'bg-rose-950/70 text-rose-200 border border-rose-800/80'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
+              ? 'bg-rose-950/70 text-rose-200 border border-rose-800/80'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
               }`}
           >
             Overdue
@@ -227,8 +225,8 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => setActiveFilter('upcoming_reminder')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'upcoming_reminder'
-                ? 'bg-amber-950/70 text-amber-200 border border-amber-800/80'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
+              ? 'bg-amber-950/70 text-amber-200 border border-amber-800/80'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
               }`}
           >
             Upcoming
@@ -241,8 +239,8 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => setActiveFilter('task_rescheduled')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'task_rescheduled'
-                ? 'bg-sky-950/70 text-sky-200 border border-sky-800/80'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
+              ? 'bg-sky-950/70 text-sky-200 border border-sky-800/80'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
               }`}
           >
             Rescheduled
@@ -255,8 +253,8 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => setActiveFilter('task_assigned')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${activeFilter === 'task_assigned'
-                ? 'bg-emerald-950/70 text-emerald-200 border border-emerald-800/80'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
+              ? 'bg-emerald-950/70 text-emerald-200 border border-emerald-800/80'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
               }`}
           >
             Assigned
@@ -300,20 +298,20 @@ export default function NotificationsPage() {
             <div
               key={n.id}
               className={`p-4 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${!n.read
-                  ? 'bg-zinc-900/90 border-indigo-500/30 shadow-md shadow-indigo-950/20'
-                  : 'bg-zinc-900/40 border-zinc-800/80 hover:border-zinc-700'
+                ? 'bg-zinc-900/90 border-indigo-500/30 shadow-md shadow-indigo-950/20'
+                : 'bg-zinc-900/40 border-zinc-800/80 hover:border-zinc-700'
                 }`}
             >
               <div className="flex items-start gap-3.5 min-w-0 flex-1">
                 {/* Type Indicator Icon */}
                 <div
                   className={`p-2.5 rounded-xl border shrink-0 mt-0.5 ${n.type === 'task_overdue'
-                      ? 'bg-rose-950/70 border-rose-800/80 text-rose-400'
-                      : n.type === 'upcoming_reminder'
-                        ? 'bg-amber-950/70 border-amber-800/80 text-amber-400'
-                        : n.type === 'task_rescheduled'
-                          ? 'bg-sky-950/70 border-sky-800/80 text-sky-400'
-                          : 'bg-emerald-950/70 border-emerald-800/80 text-emerald-400'
+                    ? 'bg-rose-950/70 border-rose-800/80 text-rose-400'
+                    : n.type === 'upcoming_reminder'
+                      ? 'bg-amber-950/70 border-amber-800/80 text-amber-400'
+                      : n.type === 'task_rescheduled'
+                        ? 'bg-sky-950/70 border-sky-800/80 text-sky-400'
+                        : 'bg-emerald-950/70 border-emerald-800/80 text-emerald-400'
                     }`}
                 >
                   {n.type === 'task_overdue' && <AlertTriangle className="w-4 h-4" />}

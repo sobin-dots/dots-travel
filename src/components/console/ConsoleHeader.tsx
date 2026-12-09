@@ -73,7 +73,7 @@ export function ConsoleHeader() {
             TA
           </div>
           <div>
-            <span className="font-bold text-xs sm:text-sm tracking-tight text-white block">Travel Agent </span>
+            <span className="font-bold text-xs sm:text-sm tracking-tight text-white hidden sm:block whitespace-nowrap">Travel Agent</span>
             <span className="text-[9px] sm:text-[10px] text-zinc-400 hidden xs:block -mt-0.5">Enterprise Operations Console</span>
           </div>
         </Link>
@@ -114,11 +114,12 @@ export function ConsoleHeader() {
 
 
         {/* Interactive Multi-Tenant Organization Switcher */}
+        {(currentOrg?.role === 'owner' || currentOrg?.role === 'admin') && (
         <div className="relative" ref={dropdownRef}>
           <button
             type="button"
             onClick={() => setOrgDropdownOpen(!orgDropdownOpen)}
-            className="flex items-center gap-2 text-xs bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-200 px-2.5 sm:px-3 py-1.5 rounded-lg font-medium transition cursor-pointer max-w-[170px] sm:max-w-[220px]"
+            className="flex items-center gap-1 sm:gap-2 text-xs bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-200 px-1.5 sm:px-3 py-1.5 rounded-lg font-medium transition cursor-pointer max-w-[88px] sm:max-w-[220px]"
             title="Switch Tenant Organization"
           >
             <Building2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
@@ -128,7 +129,7 @@ export function ConsoleHeader() {
 
           {/* Organization Dropdown Menu */}
           {orgDropdownOpen && (
-            <div className="absolute right-0 mt-2 w-72 bg-zinc-900 border border-zinc-800 rounded-xl shadow-2xl p-2 z-50 text-xs">
+            <div className="fixed left-3 right-3 top-14 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-72 bg-zinc-900 border border-zinc-800 rounded-xl shadow-2xl p-2 z-50 text-xs">
               <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 border-b border-zinc-800/80 mb-1 flex items-center justify-between">
                 <span>Tenant Organizations</span>
                 <span className="text-zinc-500">{organizationsList.length} total</span>
@@ -182,8 +183,7 @@ export function ConsoleHeader() {
             </div>
           )}
         </div>
-
-        <CallNotifications />
+        )}
         <NotificationBell />
         {/* Logged-in User Account & Profile Popover */}
         <div className="relative" ref={userDropdownRef}>
@@ -197,7 +197,7 @@ export function ConsoleHeader() {
             title={currentUser?.email ? `Signed in as ${currentUser.name || currentUser.email} (${currentUser.email})` : 'Signed-in Account'}
           >
             <User className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span className="max-w-[110px] sm:max-w-[160px] truncate font-medium">
+            <span className="hidden sm:inline max-w-[160px] truncate font-medium">
               {currentUser?.name || currentUser?.email || 'Account'}
             </span>
             {currentOrg?.role && (

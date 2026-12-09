@@ -14,6 +14,13 @@ export async function GET(req: NextRequest) {
 
   const contacts = await db.contact.findMany({
     where: contactScope(auth!),
+    include: {
+      leads: {
+        select: { source: true },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+      },
+    },
     orderBy: { name: 'asc' },
   });
 

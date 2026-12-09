@@ -66,21 +66,21 @@ export function CallDetailDrawer() {
   const handleReplayAudio = () => {
     if (audioRef.current) {
       audioRef.current.currentTime = 0;
-      audioRef.current.play().catch(() => {});
+      audioRef.current.play().catch(() => { });
     }
   };
 
   const rawTimestamp = selectedCallDetail.startedAt || selectedCallDetail.answeredAt || selectedCallDetail.createdAt;
   const formattedCallTimestamp = rawTimestamp
     ? new Date(rawTimestamp).toLocaleString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: true,
-      })
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    })
     : '—';
 
   return (
@@ -117,15 +117,14 @@ export function CallDetailDrawer() {
         </div>
 
         <div className="space-y-3 bg-zinc-950 p-4 rounded-xl border border-zinc-800 text-xs">
-          <div className="flex items-start justify-between gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <div>
               <span className="text-zinc-500 block text-[10px]">Call UUID</span>
               <span className="font-mono text-zinc-200">{selectedCallDetail.plivoCallUuid}</span>
             </div>
-            <div className="text-right">
+            <div>
               <span className="text-zinc-500 block text-[10px]">Timestamp</span>
-              <span className="font-mono text-zinc-300 flex items-center gap-1 justify-end">
-                <Clock className="w-3 h-3 text-indigo-400" />
+              <span className="font-mono text-zinc-300 flex items-center gap-1 justify-start">
                 {formattedCallTimestamp}
               </span>
             </div>
@@ -177,11 +176,10 @@ export function CallDetailDrawer() {
               setSelectedCallDetail(null);
               openCallbackModal(target);
             }}
-            className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border transition cursor-pointer ${
-              isMissedCall
-                ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border-emerald-500/40'
-                : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700'
-            }`}
+            className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border transition cursor-pointer ${isMissedCall
+              ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border-emerald-500/40'
+              : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700'
+              }`}
           >
             <PhoneCall className="w-3.5 h-3.5" />
             <span>{isMissedCall ? `Call Back Missed Caller (${callbackPhone})` : `Call Back (${callbackPhone})`}</span>
@@ -509,11 +507,10 @@ export function CallDetailDrawer() {
                 type="button"
                 onClick={() => openItineraryIntakeModal(selectedCallDetail)}
                 disabled={isGenerating}
-                className={`w-full py-2.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition shadow-md ${
-                  !isGenerating
-                    ? 'bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white shadow-indigo-600/20 cursor-pointer hover:scale-[1.01]'
-                    : 'bg-zinc-800/80 text-zinc-500 cursor-not-allowed border border-zinc-700/50'
-                }`}
+                className={`w-full py-2.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition shadow-md ${!isGenerating
+                  ? 'bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white shadow-indigo-600/20 cursor-pointer hover:scale-[1.01]'
+                  : 'bg-zinc-800/80 text-zinc-500 cursor-not-allowed border border-zinc-700/50'
+                  }`}
               >
                 {isGenerating ? (
                   <>
