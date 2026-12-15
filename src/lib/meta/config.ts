@@ -5,11 +5,8 @@ export const META_OAUTH_SCOPES = [
   'pages_show_list',
   'pages_manage_metadata',
   'pages_read_engagement',
-  'pages_manage_ads',
   'leads_retrieval',
   'ads_management',
-  'ads_read',
-  'business_management',
 ] as const;
 
 export const DEFAULT_META_GRAPH_VERSION = 'v22.0';

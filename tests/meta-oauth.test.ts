@@ -83,9 +83,13 @@ describe('Meta OAuth state, dialog URL, and signed_request verification', () => 
     );
     expect(url.searchParams.get('state')).toBe('state_token_abc');
     expect(url.searchParams.get('scope')).toBe(META_OAUTH_SCOPES.join(','));
-    expect(META_OAUTH_SCOPES).toContain('ads_management');
-    expect(META_OAUTH_SCOPES).toContain('pages_manage_ads');
-    expect(META_OAUTH_SCOPES).toContain('leads_retrieval');
+    expect(META_OAUTH_SCOPES).toEqual([
+      'pages_show_list',
+      'pages_manage_metadata',
+      'pages_read_engagement',
+      'leads_retrieval',
+      'ads_management',
+    ]);
   });
 
   it('uses config_id and override_default_response_type when META_LOGIN_CONFIG_ID is configured', () => {
