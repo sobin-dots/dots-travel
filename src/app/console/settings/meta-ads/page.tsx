@@ -62,6 +62,7 @@ export default function MetaAdsSettingsPage() {
   const [leadsData, setLeadsData] = useState<MetaLeadsResponseDto | null>(null);
   const [loadingLeads, setLoadingLeads] = useState(false);
   const [syncingLeads, setSyncingLeads] = useState(false);
+  const [importingCsv, setImportingCsv] = useState(false);
   const [processingPending, setProcessingPending] = useState(false);
   const [retryingSubmissionId, setRetryingSubmissionId] = useState<string | null>(null);
   const [leadFilters, setLeadFilters] = useState({
@@ -427,6 +428,54 @@ export default function MetaAdsSettingsPage() {
     }
   };
 
+  const handleImportCsv = async (file: File) => {
+    setImportingCsv(true);
+    setError('');
+    setNotice('');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const selectedConn = leadFilters.pageId
+        ? connectedPages.find((c) => c.externalPageId === leadFilters.pageId)
+        : connectedPages.length === 1
+          ? connectedPages[0]
+          : undefined;
+      if (selectedConn?.id) {
+        formData.append('connectionId', selectedConn.id);
+      }
+
+      const res = await authFetch('/api/v1/meta/leads/import-csv', {
+        method: 'POST',
+        body: formData,
+      });
+      const json = (await res.json().catch(() => null)) as {
+        totalRows?: number;
+        imported?: number;
+        duplicates?: number;
+        failed?: number;
+        errors?: string[];
+        error?: string;
+      } | null;
+      if (!res.ok) throw new Error(json?.error || 'CSV import failed');
+
+      const imported = json?.imported ?? 0;
+      const duplicates = json?.duplicates ?? 0;
+      const failed = json?.failed ?? 0;
+      const warnText = json?.errors?.length ? ` (${json.errors[0]})` : '';
+      const summary = `Imported ${imported} Meta lead(s) from CSV (${duplicates} duplicate(s) skipped, ${failed} failed)${warnText}.`;
+      if (imported === 0 && failed > 0) {
+        setError(summary);
+      } else {
+        setNotice(summary);
+      }
+      await Promise.all([loadLeads(), loadStatus(), fetchData()]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'CSV import failed');
+    } finally {
+      setImportingCsv(false);
+    }
+  };
+
   const handleProcessPending = async () => {
     setProcessingPending(true);
     setError('');
@@ -741,7 +790,7 @@ export default function MetaAdsSettingsPage() {
                   'Automatic Lead Ads webhook subscription per connected Page.',
                   'Optional campaign filter so only selected campaigns enter CRM.',
                   'Automatic contact matching & round-robin salesperson assignment.',
-                  'On-demand 7-day / 30-day lead backfill plus 15-minute reconciliation.',
+                  'On-demand 7-day / 30-day / 90-day lead backfill plus 15-minute reconciliation.',
                 ].map((line) => (
                   <div key={line} className="flex items-start gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -757,12 +806,14 @@ export default function MetaAdsSettingsPage() {
               data={leadsData}
               loading={loadingLeads}
               syncing={syncingLeads}
+              importingCsv={importingCsv}
               processing={processingPending}
               retryingId={retryingSubmissionId}
               hasConnectedPages={connectedPages.length > 0}
               filters={leadFilters}
               onFiltersChange={(next) => setLeadFilters((prev) => ({ ...prev, ...next }))}
               onSyncLeads={handleSyncLeads}
+              onImportCsv={handleImportCsv}
               onProcessPending={handleProcessPending}
               onRetrySubmission={handleRetrySubmission}
               onOpenLead={handleOpenLead}

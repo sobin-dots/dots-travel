@@ -92,8 +92,34 @@ export function normalizeGoogle(payload: Record<string, unknown>, formNames: Rec
 
 const DUMMY_TEST_LEAD_RE = /^<test lead:/i;
 
-function isDummyMetaValue(value: string): boolean {
+export function isDummyMetaValue(value: string): boolean {
   return DUMMY_TEST_LEAD_RE.test(value.trim());
+}
+
+export function parseMetaTimestamp(raw: unknown): Date | null {
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : raw;
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const ms = raw > 1e12 ? raw : raw > 1e8 ? raw * 1000 : Number.NaN;
+    if (!Number.isFinite(ms)) return null;
+    const d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (/^\d{9,13}$/.test(trimmed)) {
+      const num = Number(trimmed);
+      const ms = num > 1e12 ? num : num * 1000;
+      const d = new Date(ms);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    const normalizedIso = trimmed.replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
+    const d = new Date(normalizedIso);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
 }
 
 export function formatLeadIntakeError(error: unknown): string {

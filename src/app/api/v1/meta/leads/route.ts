@@ -2,7 +2,12 @@ import { NextRequest } from 'next/server';
 import { type Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { authenticateRequest } from '@/lib/api-auth';
-import { extractMetaContactFields, formatLeadIntakeError } from '@/lib/lead-intake/normalize';
+import {
+  extractMetaContactFields,
+  formatLeadIntakeError,
+  isDummyMetaValue,
+  parseMetaTimestamp,
+} from '@/lib/lead-intake/normalize';
 import { metaErrorResponse, metaJson } from '@/lib/meta/api-helper';
 
 export const runtime = 'nodejs';
@@ -263,7 +268,7 @@ export async function GET(req: NextRequest) {
         status: row.status,
         attempts: row.attempts,
         error: row.error ? formatLeadIntakeError(row.error) : null,
-        createdAt: row.createdAt.toISOString(),
+        createdAt: (parseMetaTimestamp(payloadObj.created_time) ?? row.createdAt).toISOString(),
         pageId:
           row.connection.externalPageId ||
           (payloadObj.page_id ? String(payloadObj.page_id) : null),
@@ -289,7 +294,7 @@ export async function GET(req: NextRequest) {
           row.lead?.contact?.phone ||
           (typeof leadMeta.customerPhone === 'string' ? leadMeta.customerPhone : null) ||
           extracted.phone ||
-          extracted.rawPhone ||
+          (extracted.rawPhone && !isDummyMetaValue(extracted.rawPhone) ? extracted.rawPhone : null) ||
           null,
         customerEmail:
           row.lead?.contact?.email ||
