@@ -296,4 +296,61 @@ describe('Meta Graph client & service layer', () => {
       adName: 'Maldives Video Ad',
     });
   });
+
+  it('persists fetched Meta field_data onto LeadSubmission.payload and formats errors cleanly on failure', async () => {
+    const conn = await db.leadConnection.create({
+      data: {
+        organizationId: orgId,
+        name: 'Failed Validation Page',
+        provider: 'meta',
+        enabled: true,
+        externalPageId: String(Math.floor(2100000000 + Math.random() * 900000000)),
+        pageName: 'Failed Validation Page',
+        formNames: { '600': 'Custom Academy Form' },
+        credentials: {
+          ...encryptData(
+            JSON.stringify({
+              webhookSecret: randomUUID() + randomUUID(),
+              pageAccessToken: 'PAGE_TOK_FAIL_PERSIST',
+              pageId: '2100000001',
+              graphVersion: 'v22.0',
+            })
+          ),
+        },
+      },
+    });
+
+    const sub = await receiveSubmission(conn, `lead_fail_persist_${Date.now()}`, {
+      leadgen_id: 'lead_fail_persist',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        Response.json({
+          id: sub.externalId,
+          form_id: '600',
+          field_data: [
+            { name: 'full_name', values: ['Riya Sen'] },
+            { name: 'preferred_course', values: ['React Bootcamp'] },
+          ],
+        })
+      )
+    );
+
+    await processSubmission(sub.id);
+
+    const saved = await db.leadSubmission.findUniqueOrThrow({ where: { id: sub.id } });
+    expect(saved.status).toBe('failed');
+    expect(saved.error).toContain('fields received: full_name, preferred_course');
+    expect(saved.error?.trim().startsWith('[')).toBe(false);
+    expect(saved.payload).toMatchObject({
+      form_id: '600',
+      form_name: 'Custom Academy Form',
+      field_data: [
+        { name: 'full_name', values: ['Riya Sen'] },
+        { name: 'preferred_course', values: ['React Bootcamp'] },
+      ],
+    });
+  });
 });

@@ -772,7 +772,15 @@ export async function syncMetaPageLeads(input: {
   organizationId: string;
   connectionId?: string;
   days?: number;
-}): Promise<{ connectionsSynced: number; discovered: number; processed: number; errors: string[] }> {
+}): Promise<{
+  connectionsSynced: number;
+  discovered: number;
+  processed: number;
+  imported: number;
+  failed: number;
+  ignored: number;
+  errors: string[];
+}> {
   const days = Math.min(90, Math.max(1, Math.trunc(input.days ?? 7)));
   const sinceUnix = Math.floor((Date.now() - days * 86_400_000) / 1000);
 
@@ -788,7 +796,9 @@ export async function syncMetaPageLeads(input: {
 
   let connectionsSynced = 0;
   let discovered = 0;
-  let processed = 0;
+  let imported = 0;
+  let failed = 0;
+  let ignored = 0;
   const errors: string[] = [];
 
   for (const conn of connections) {
@@ -849,7 +859,13 @@ export async function syncMetaPageLeads(input: {
           });
           if (row.status === 'pending' || row.status === 'failed') {
             await processSubmission(row.id);
-            processed += 1;
+            const refreshed = await db.leadSubmission.findUnique({
+              where: { id: row.id },
+              select: { status: true },
+            });
+            if (refreshed?.status === 'processed') imported += 1;
+            else if (refreshed?.status === 'failed') failed += 1;
+            else if (refreshed?.status === 'ignored') ignored += 1;
           }
         }
       }
@@ -879,7 +895,7 @@ export async function syncMetaPageLeads(input: {
     }
   }
 
-  return { connectionsSynced, discovered, processed, errors };
+  return { connectionsSynced, discovered, processed: imported, imported, failed, ignored, errors };
 }
 
 export async function refreshMetaTokenHealth(organizationId?: string): Promise<number> {

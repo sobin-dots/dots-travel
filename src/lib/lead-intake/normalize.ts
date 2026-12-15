@@ -90,14 +90,267 @@ export function normalizeGoogle(payload: Record<string, unknown>, formNames: Rec
   });
 }
 
+const DUMMY_TEST_LEAD_RE = /^<test lead:/i;
+
+function isDummyMetaValue(value: string): boolean {
+  return DUMMY_TEST_LEAD_RE.test(value.trim());
+}
+
+export function formatLeadIntakeError(error: unknown): string {
+  if (error instanceof z.ZodError) {
+    const messages = Array.from(
+      new Set(
+        error.issues.map((issue) =>
+          issue.path.length > 0 ? `${issue.path.join('.')}: ${issue.message}` : issue.message
+        )
+      )
+    );
+    return messages.join('; ') || 'Validation failed';
+  }
+
+  const raw =
+    typeof error === 'string'
+      ? error
+      : error instanceof Error
+        ? error.message
+        : 'Import failed';
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (Array.isArray(parsed)) {
+        const messages = Array.from(
+          new Set(
+            parsed
+              .map((item) => {
+                if (!item || typeof item !== 'object') return '';
+                const rec = item as { message?: unknown; path?: unknown };
+                if (typeof rec.message !== 'string' || !rec.message.trim()) return '';
+                const pathParts = Array.isArray(rec.path)
+                  ? rec.path.filter((p): p is string | number => typeof p === 'string' || typeof p === 'number')
+                  : [];
+                return pathParts.length > 0
+                  ? `${pathParts.join('.')}: ${rec.message.trim()}`
+                  : rec.message.trim();
+              })
+              .filter(Boolean)
+          )
+        );
+        if (messages.length > 0) return messages.join('; ');
+      }
+    } catch {
+      // Not a JSON issue list; fall through to raw message
+    }
+  }
+
+  return trimmed || 'Import failed';
+}
+
+const EXACT_NAME_KEYS = [
+  'full_name',
+  'name',
+  'your_name',
+  'student_name',
+  'customer_name',
+  'contact_name',
+  'applicant_name',
+  'lead_name',
+] as const;
+
+const EXACT_EMAIL_KEYS = [
+  'email',
+  'email_address',
+  'work_email',
+  'e_mail',
+  'your_email',
+  'contact_email',
+  'personal_email',
+] as const;
+
+const EXACT_PHONE_KEYS = [
+  'phone_number',
+  'work_phone_number',
+  'mobile_number',
+  'phone',
+  'mobile',
+  'whatsapp_number',
+  'whatsapp',
+  'contact_number',
+  'contact_no',
+  'telephone',
+  'tel',
+  'cell_phone',
+  'cell',
+] as const;
+
+const NON_PERSON_NAME_KEY_RE = /(form|campaign|ad|page|company|business|college|school|course|destination|city|country|hotel)/i;
+const NON_PHONE_KEY_RE = /(date|dob|year|zip|pin|postal|budget|price|amount|age|id)$/i;
+const EMAIL_VALUE_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function normalizeFieldKey(key: string): string {
+  return key.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+function findExactNonDummy(
+  entries: Array<{ rawKey: string; normKey: string; value: string }>,
+  keys: readonly string[]
+): { value?: string; sawDummy: boolean } {
+  let sawDummy = false;
+  for (const key of keys) {
+    const match = entries.find((e) => e.normKey === key);
+    if (!match) continue;
+    if (isDummyMetaValue(match.value)) {
+      sawDummy = true;
+      continue;
+    }
+    return { value: match.value, sawDummy };
+  }
+  return { sawDummy };
+}
+
+export interface ExtractedMetaFields {
+  answers: Record<string, string>;
+  name?: string;
+  email?: string;
+  phone?: string;
+  rawPhone?: string;
+}
+
+export function extractMetaContactFields(rawFieldData: unknown): ExtractedMetaFields {
+  const items = Array.isArray(rawFieldData) ? rawFieldData : [];
+  const answers: Record<string, string> = {};
+  const entries: Array<{ rawKey: string; normKey: string; value: string }> = [];
+
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as { name?: unknown; values?: unknown };
+    const rawKey = typeof rec.name === 'string' ? rec.name.trim() : '';
+    if (!rawKey) continue;
+    const values = Array.isArray(rec.values)
+      ? rec.values.map((v) => String(v ?? '').trim()).filter(Boolean)
+      : [];
+    const joined = values.join('; ');
+    answers[rawKey] = joined;
+    if (joined) {
+      entries.push({ rawKey, normKey: normalizeFieldKey(rawKey), value: joined });
+    }
+  }
+
+  // Name resolution
+  let sawDummyName = false;
+  let name: string | undefined;
+  const fullMatch = findExactNonDummy(entries, ['full_name']);
+  if (fullMatch.sawDummy) sawDummyName = true;
+  if (fullMatch.value) {
+    name = fullMatch.value;
+  } else {
+    const first = findExactNonDummy(entries, ['first_name']);
+    const last = findExactNonDummy(entries, ['last_name']);
+    if (first.sawDummy || last.sawDummy) sawDummyName = true;
+    const combined = [first.value, last.value].filter(Boolean).join(' ').trim();
+    if (combined) {
+      name = combined;
+    } else {
+      const exactAlias = findExactNonDummy(entries, EXACT_NAME_KEYS.slice(1));
+      if (exactAlias.sawDummy) sawDummyName = true;
+      if (exactAlias.value) {
+        name = exactAlias.value;
+      } else {
+        const fuzzy = entries.find(
+          (e) =>
+            !isDummyMetaValue(e.value) &&
+            /(^|_)name($|_)/.test(e.normKey) &&
+            !NON_PERSON_NAME_KEY_RE.test(e.normKey)
+        );
+        if (fuzzy) name = fuzzy.value;
+      }
+    }
+  }
+  if (!name && sawDummyName) {
+    name = 'Test Lead';
+  }
+
+  // Email resolution
+  const exactEmail = findExactNonDummy(entries, EXACT_EMAIL_KEYS);
+  let email = exactEmail.value;
+  if (!email) {
+    const fuzzyEmail = entries.find(
+      (e) => !isDummyMetaValue(e.value) && /(email|e_mail)/.test(e.normKey)
+    );
+    if (fuzzyEmail) {
+      email = fuzzyEmail.value;
+    } else {
+      const valueEmail = entries.find(
+        (e) => !isDummyMetaValue(e.value) && EMAIL_VALUE_RE.test(e.value)
+      );
+      if (valueEmail) email = valueEmail.value;
+    }
+  }
+
+  // Phone resolution
+  let rawPhone: string | undefined;
+  let phone: string | undefined;
+  for (const key of EXACT_PHONE_KEYS) {
+    const match = entries.find((e) => e.normKey === key);
+    if (match) {
+      rawPhone = match.value;
+      break;
+    }
+  }
+  if (!rawPhone) {
+    const fuzzyPhone = entries.find((e) =>
+      /(phone|mobile|whatsapp|contact_no|contact_num|cell|\btel\b)/.test(e.normKey)
+    );
+    if (fuzzyPhone) rawPhone = fuzzyPhone.value;
+  }
+  if (!rawPhone) {
+    const valuePhone = entries.find(
+      (e) =>
+        !isDummyMetaValue(e.value) &&
+        !NON_PHONE_KEY_RE.test(e.normKey) &&
+        !e.value.includes('/') &&
+        normalizeAndValidatePhone(e.value).valid
+    );
+    if (valuePhone) rawPhone = valuePhone.value;
+  }
+
+  if (rawPhone) {
+    if (!isDummyMetaValue(rawPhone)) {
+      const validated = normalizeAndValidatePhone(rawPhone);
+      if (validated.valid) {
+        phone = validated.phone;
+      }
+    }
+  }
+
+  return { answers, name, email, phone, rawPhone };
+}
+
 export function normalizeMeta(payload: Record<string, unknown>, formName: string): Enquiry {
-  const fields = Object.fromEntries((Array.isArray(payload.field_data) ? payload.field_data : []).map((f: { name: string; values: string[] }) => [f.name, f.values?.join('; ') || '']));
+  const { answers, name, email, phone, rawPhone } = extractMetaContactFields(payload.field_data);
+  if (Object.keys(answers).length === 0) {
+    throw new Error(
+      'Meta returned no form answers for this lead. Check that the form collects contact details and the app has leads_retrieval / Lead Access Manager permission.'
+    );
+  }
+  if (!phone && !email && !rawPhone) {
+    throw new Error(
+      `A phone number or email is required (fields received: ${Object.keys(answers).join(', ')})`
+    );
+  }
+  const phoneForSchema = phone ?? (email ? undefined : rawPhone && !isDummyMetaValue(rawPhone) ? rawPhone : undefined);
   return enquirySchema.parse({
-    submissionId: providerId(payload.id), formId: providerId(payload.form_id), formName,
-    name: fields.full_name || [fields.first_name, fields.last_name].filter(Boolean).join(' ') || 'New enquiry',
-    phone: fields.phone_number || undefined, email: fields.email || undefined,
-    answers: fields,
-    campaignId: payload.campaign_id, campaignName: payload.campaign_name,
-    adId: payload.ad_id, adName: payload.ad_name, adGroupId: payload.adset_id,
+    submissionId: providerId(payload.id),
+    formId: providerId(payload.form_id),
+    formName,
+    name: name || 'New enquiry',
+    phone: phoneForSchema,
+    email,
+    answers,
+    campaignId: payload.campaign_id,
+    campaignName: payload.campaign_name,
+    adId: payload.ad_id,
+    adName: payload.ad_name,
+    adGroupId: payload.adset_id,
   });
 }
