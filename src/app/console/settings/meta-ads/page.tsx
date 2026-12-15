@@ -398,14 +398,27 @@ export default function MetaAdsSettingsPage() {
       const json = (await res.json().catch(() => null)) as {
         discovered?: number;
         processed?: number;
+        imported?: number;
+        failed?: number;
+        ignored?: number;
         errors?: string[];
         error?: string;
       } | null;
       if (!res.ok) throw new Error(json?.error || 'Sync failed');
+      const discovered = json?.discovered ?? 0;
+      const imported = json?.imported ?? json?.processed ?? 0;
+      const failed = json?.failed ?? 0;
+      const ignored = json?.ignored ?? 0;
+      const parts = [`${discovered} found`, `${imported} imported`];
+      if (failed > 0) parts.push(`${failed} failed`);
+      if (ignored > 0) parts.push(`${ignored} ignored`);
       const warnText = json?.errors?.length ? ` (${json.errors[0]})` : '';
-      setNotice(
-        `Synced Meta leads (${json?.discovered ?? 0} found, ${json?.processed ?? 0} newly processed)${warnText}.`
-      );
+      const summary = `Synced Meta leads: ${parts.join(', ')}${warnText}.`;
+      if (failed > 0 && imported === 0) {
+        setError(summary);
+      } else {
+        setNotice(summary);
+      }
       await Promise.all([loadLeads(), loadStatus(), fetchData()]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Sync failed');

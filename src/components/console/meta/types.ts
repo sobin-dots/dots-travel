@@ -108,6 +108,7 @@ export interface MetaLeadItemDto {
   customerName: string | null;
   customerPhone: string | null;
   customerEmail: string | null;
+  submittedFields?: Record<string, string>;
   leadId: string | null;
   leadStage: string | null;
   leadTemperature: string | null;

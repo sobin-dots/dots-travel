@@ -5,7 +5,7 @@ import { decryptData } from '@/lib/crypto';
 import { ASSIGNABLE_ROLES } from '@/lib/enquiry-fields';
 import { DuplicateTripEnquiryError, findCustomerContacts, findDuplicateTripEnquiry } from '@/lib/enquiry-duplicates';
 import { getMetaGraphVersion } from '@/lib/meta/config';
-import { enquirySchema, normalizeGoogle, normalizeMeta, type Enquiry } from './normalize';
+import { enquirySchema, formatLeadIntakeError, normalizeGoogle, normalizeMeta, type Enquiry } from './normalize';
 
 export type ConnectionSecrets = { webhookSecret: string; appSecret?: string; pageAccessToken?: string; pageId?: string; graphVersion?: string };
 export function connectionSecrets(credentials: unknown): ConnectionSecrets {
@@ -158,6 +158,33 @@ export async function processSubmission(id: string) {
     if (submission.connection.provider === 'meta') {
       const secrets = connectionSecrets(submission.connection.credentials);
       const lead = await metaGet(submission.externalId, 'id,form_id,field_data,ad_id,ad_name,campaign_id,campaign_name,adset_id', secrets);
+      const formId = String(lead.form_id || payload.form_id || '');
+      let name = (formId && names[formId]) || '';
+      if (!name && formId) {
+        try {
+          const formMeta = await metaGet(formId, 'name', secrets);
+          name = typeof formMeta?.name === 'string' && formMeta.name.trim() ? formMeta.name.trim() : `Form ${formId}`;
+        } catch {
+          name = `Form ${formId}`;
+        }
+      }
+      if (!name) name = 'Meta Lead Form';
+
+      const enrichedPayload: Prisma.InputJsonValue = {
+        ...payload,
+        form_id: formId,
+        form_name: name,
+        field_data: Array.isArray(lead.field_data) ? lead.field_data : [],
+        ...(lead.campaign_id != null ? { campaign_id: String(lead.campaign_id) } : {}),
+        ...(lead.campaign_name ? { campaign_name: String(lead.campaign_name) } : {}),
+        ...(lead.ad_id != null ? { ad_id: String(lead.ad_id) } : {}),
+        ...(lead.ad_name ? { ad_name: String(lead.ad_name) } : {}),
+      };
+      await db.leadSubmission.updateMany({
+        where: { id, status: 'processing', claimToken },
+        data: { payload: enrichedPayload },
+      });
+
       const campaignId = lead.campaign_id != null ? String(lead.campaign_id) : null;
       if (
         submission.connection.syncAllCampaigns === false &&
@@ -169,8 +196,6 @@ export async function processSubmission(id: string) {
         });
         return;
       }
-      const formId = String(lead.form_id);
-      const name = names[formId] || (await metaGet(formId, 'name', secrets)).name;
       enquiry = normalizeMeta(lead, name);
     } else if (submission.connection.provider === 'google_ads') enquiry = normalizeGoogle(payload, names);
     else enquiry = enquirySchema.parse(payload);
@@ -186,7 +211,7 @@ export async function processSubmission(id: string) {
       await tx.auditLog.create({ data: { organizationId: submission.organizationId, actorType: 'webhook', action: 'lead.import', targetType: 'Lead', targetId: lead.id, metadata: { submissionId: id, assignedToId: lead.assignedToId } } });
     }, { timeout: 15_000 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Import failed';
+    const message = formatLeadIntakeError(error);
     if (error instanceof DuplicateTripEnquiryError) {
       await db.leadSubmission.updateMany({ where: { id, status: 'processing', claimToken }, data: {
         status: 'ignored', error: message, leadId: error.duplicate.leadId,

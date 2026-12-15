@@ -275,6 +275,21 @@ export function MetaLeadsTable({
                       <div className="text-[11px] text-zinc-400 truncate max-w-[200px]">
                         {item.customerEmail || '—'}
                       </div>
+                      {item.submittedFields && Object.keys(item.submittedFields).length > 0 && (
+                        <details className="mt-1.5 text-[11px] text-zinc-400">
+                          <summary className="cursor-pointer text-zinc-300 hover:text-white select-none">
+                            View {Object.keys(item.submittedFields).length} submitted field(s)
+                          </summary>
+                          <dl className="mt-1 space-y-0.5 rounded-lg border border-zinc-800 bg-zinc-950/70 p-2 max-w-[260px]">
+                            {Object.entries(item.submittedFields).map(([k, v]) => (
+                              <div key={k} className="flex gap-1.5">
+                                <dt className="text-zinc-500 shrink-0">{k}:</dt>
+                                <dd className="text-zinc-200 break-words">{v || '—'}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </details>
+                      )}
                     </td>
 
                     <td className="py-3 px-4">

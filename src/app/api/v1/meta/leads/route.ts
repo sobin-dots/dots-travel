@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { type Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { authenticateRequest } from '@/lib/api-auth';
+import { extractMetaContactFields, formatLeadIntakeError } from '@/lib/lead-intake/normalize';
 import { metaErrorResponse, metaJson } from '@/lib/meta/api-helper';
 
 export const runtime = 'nodejs';
@@ -223,15 +224,36 @@ export async function GET(req: NextRequest) {
           ? (row.connection.formNames as Record<string, string>)
           : {};
 
+      const extracted = extractMetaContactFields(payloadObj.field_data);
+      const rawFormAnswers =
+        leadMeta.formAnswers &&
+        typeof leadMeta.formAnswers === 'object' &&
+        !Array.isArray(leadMeta.formAnswers)
+          ? Object.fromEntries(
+              Object.entries(leadMeta.formAnswers as Record<string, unknown>)
+                .filter(([, v]) => v != null && String(v).trim() !== '')
+                .map(([k, v]) => [k, String(v).trim()])
+            )
+          : {};
+      const submittedFields =
+        Object.keys(extracted.answers).length > 0 ? extracted.answers : rawFormAnswers;
+
       const resolvedFormId =
         row.lead?.formId || (payloadObj.form_id ? String(payloadObj.form_id) : null);
       const resolvedFormName =
-        row.lead?.formName || (resolvedFormId ? connForms[resolvedFormId] || null : null);
+        row.lead?.formName ||
+        (typeof payloadObj.form_name === 'string' && payloadObj.form_name.trim()
+          ? payloadObj.form_name.trim()
+          : null) ||
+        (resolvedFormId ? connForms[resolvedFormId] || null : null);
       const resolvedCampaignId =
         row.lead?.campaignId ||
         (payloadObj.campaign_id ? String(payloadObj.campaign_id) : null);
       const resolvedCampaignName =
         row.lead?.campaignName ||
+        (typeof payloadObj.campaign_name === 'string' && payloadObj.campaign_name.trim()
+          ? payloadObj.campaign_name.trim()
+          : null) ||
         (resolvedCampaignId ? campaignsMap.get(resolvedCampaignId) || null : null);
 
       return {
@@ -240,7 +262,7 @@ export async function GET(req: NextRequest) {
         externalId: row.externalId,
         status: row.status,
         attempts: row.attempts,
-        error: row.error,
+        error: row.error ? formatLeadIntakeError(row.error) : null,
         createdAt: row.createdAt.toISOString(),
         pageId:
           row.connection.externalPageId ||
@@ -253,14 +275,28 @@ export async function GET(req: NextRequest) {
         campaignId: resolvedCampaignId,
         campaignName: resolvedCampaignName,
         adId: row.lead?.adId || (payloadObj.ad_id ? String(payloadObj.ad_id) : null),
-        adName: row.lead?.adName || null,
+        adName:
+          row.lead?.adName ||
+          (typeof payloadObj.ad_name === 'string' && payloadObj.ad_name.trim()
+            ? payloadObj.ad_name.trim()
+            : null),
         customerName:
           row.lead?.contact?.name ||
-          (typeof leadMeta.customerName === 'string' ? leadMeta.customerName : null),
+          (typeof leadMeta.customerName === 'string' ? leadMeta.customerName : null) ||
+          extracted.name ||
+          null,
         customerPhone:
           row.lead?.contact?.phone ||
-          (typeof leadMeta.customerPhone === 'string' ? leadMeta.customerPhone : null),
-        customerEmail: row.lead?.contact?.email || row.lead?.customerEmail || null,
+          (typeof leadMeta.customerPhone === 'string' ? leadMeta.customerPhone : null) ||
+          extracted.phone ||
+          extracted.rawPhone ||
+          null,
+        customerEmail:
+          row.lead?.contact?.email ||
+          row.lead?.customerEmail ||
+          extracted.email ||
+          null,
+        submittedFields: Object.keys(submittedFields).length > 0 ? submittedFields : undefined,
         leadId: row.leadId,
         leadStage: row.lead?.stage || null,
         leadTemperature: row.lead?.temperature || null,
