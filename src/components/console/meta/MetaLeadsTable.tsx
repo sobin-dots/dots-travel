@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Search,
   Slash,
+  Upload,
 } from 'lucide-react';
 import type { MetaLeadsResponseDto } from './types';
 
@@ -21,6 +22,7 @@ interface MetaLeadsTableProps {
   data: MetaLeadsResponseDto | null;
   loading: boolean;
   syncing: boolean;
+  importingCsv: boolean;
   processing: boolean;
   retryingId: string | null;
   hasConnectedPages: boolean;
@@ -34,6 +36,7 @@ interface MetaLeadsTableProps {
   };
   onFiltersChange: (next: Partial<MetaLeadsTableProps['filters']>) => void;
   onSyncLeads: (days: number) => void;
+  onImportCsv: (file: File) => void;
   onProcessPending: () => void;
   onRetrySubmission: (submissionId: string) => void;
   onOpenLead: (leadId: string) => void;
@@ -43,17 +46,20 @@ export function MetaLeadsTable({
   data,
   loading,
   syncing,
+  importingCsv,
   processing,
   retryingId,
   hasConnectedPages,
   filters,
   onFiltersChange,
   onSyncLeads,
+  onImportCsv,
   onProcessPending,
   onRetrySubmission,
   onOpenLead,
 }: MetaLeadsTableProps) {
   const [syncDays, setSyncDays] = useState(7);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const stats = data?.stats || { total: 0, processed: 0, pending: 0, failed: 0, ignored: 0 };
   const items = data?.items || [];
@@ -141,6 +147,7 @@ export function MetaLeadsTable({
             >
               <option value={7}>Last 7 days</option>
               <option value={30}>Last 30 days</option>
+              <option value={90}>Last 90 days</option>
             </select>
             <button
               type="button"
@@ -154,6 +161,32 @@ export function MetaLeadsTable({
                 <Download className="w-3.5 h-3.5" />
               )}
               Import Past Leads
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,.tsv,text/csv,text/tab-separated-values"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) onImportCsv(file);
+              }}
+            />
+            <button
+              type="button"
+              disabled={importingCsv}
+              onClick={() => fileInputRef.current?.click()}
+              title="Upload CSV/TSV exported from Meta Leads Center (Direct, Organic, or >90 days)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 text-xs font-medium text-white transition disabled:opacity-50 cursor-pointer"
+            >
+              {importingCsv ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" />
+              )}
+              Import CSV
             </button>
 
             <button

@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { decryptData, encryptData } from '@/lib/crypto';
 import { logAuditEvent } from '@/lib/api-auth';
 import { connectionSecrets, processSubmission, receiveSubmission } from '@/lib/lead-intake/service';
+import { parseMetaTimestamp } from '@/lib/lead-intake/normalize';
 import { getMetaAppConfig, getMetaGraphVersion } from './config';
 import { graphDelete, graphGet, graphPaginate, graphPost, MetaGraphError } from './graph';
 
@@ -849,14 +850,20 @@ export async function syncMetaPageLeads(input: {
         for (const lead of leads) {
           if (!lead.id) continue;
           discovered += 1;
-          const row = await receiveSubmission(conn, String(lead.id), {
-            leadgen_id: String(lead.id),
-            page_id: conn.externalPageId,
-            form_id: String(lead.form_id || form.id),
-            ...(lead.ad_id ? { ad_id: String(lead.ad_id) } : {}),
-            ...(lead.campaign_id ? { campaign_id: String(lead.campaign_id) } : {}),
-            ...(lead.created_time ? { created_time: lead.created_time } : {}),
-          });
+          const createdAt = parseMetaTimestamp(lead.created_time) ?? undefined;
+          const row = await receiveSubmission(
+            conn,
+            String(lead.id),
+            {
+              leadgen_id: String(lead.id),
+              page_id: conn.externalPageId,
+              form_id: String(lead.form_id || form.id),
+              ...(lead.ad_id ? { ad_id: String(lead.ad_id) } : {}),
+              ...(lead.campaign_id ? { campaign_id: String(lead.campaign_id) } : {}),
+              ...(lead.created_time ? { created_time: lead.created_time } : {}),
+            },
+            createdAt
+          );
           if (row.status === 'pending' || row.status === 'failed') {
             await processSubmission(row.id);
             const refreshed = await db.leadSubmission.findUnique({

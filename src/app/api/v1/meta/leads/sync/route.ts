@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 
 const syncSchema = z.object({
   connectionId: z.string().uuid().optional(),
-  days: z.number().int().min(1).max(30).default(7),
+  days: z.number().int().min(1).max(90).default(7),
 });
 
 export async function POST(req: NextRequest) {

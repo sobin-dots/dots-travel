@@ -5,7 +5,7 @@ import { decryptData } from '@/lib/crypto';
 import { ASSIGNABLE_ROLES } from '@/lib/enquiry-fields';
 import { DuplicateTripEnquiryError, findCustomerContacts, findDuplicateTripEnquiry } from '@/lib/enquiry-duplicates';
 import { getMetaGraphVersion } from '@/lib/meta/config';
-import { enquirySchema, formatLeadIntakeError, normalizeGoogle, normalizeMeta, type Enquiry } from './normalize';
+import { enquirySchema, formatLeadIntakeError, normalizeGoogle, normalizeMeta, parseMetaTimestamp, type Enquiry } from './normalize';
 
 export type ConnectionSecrets = { webhookSecret: string; appSecret?: string; pageAccessToken?: string; pageId?: string; graphVersion?: string };
 export function connectionSecrets(credentials: unknown): ConnectionSecrets {
@@ -155,9 +155,10 @@ export async function processSubmission(id: string) {
       await db.leadSubmission.updateMany({ where: { id, claimToken }, data: { status: 'ignored', error: null } });
       return;
     }
+    let receivedAt = submission.createdAt;
     if (submission.connection.provider === 'meta') {
       const secrets = connectionSecrets(submission.connection.credentials);
-      const lead = await metaGet(submission.externalId, 'id,form_id,field_data,ad_id,ad_name,campaign_id,campaign_name,adset_id', secrets);
+      const lead = await metaGet(submission.externalId, 'id,created_time,form_id,field_data,ad_id,ad_name,campaign_id,campaign_name,adset_id', secrets);
       const formId = String(lead.form_id || payload.form_id || '');
       let name = (formId && names[formId]) || '';
       if (!name && formId) {
@@ -170,11 +171,17 @@ export async function processSubmission(id: string) {
       }
       if (!name) name = 'Meta Lead Form';
 
+      const metaCreatedAt = parseMetaTimestamp(lead.created_time) ?? parseMetaTimestamp(payload.created_time);
+      if (metaCreatedAt) {
+        receivedAt = metaCreatedAt;
+      }
+
       const enrichedPayload: Prisma.InputJsonValue = {
         ...payload,
         form_id: formId,
         form_name: name,
         field_data: Array.isArray(lead.field_data) ? lead.field_data : [],
+        ...(metaCreatedAt ? { created_time: metaCreatedAt.toISOString() } : {}),
         ...(lead.campaign_id != null ? { campaign_id: String(lead.campaign_id) } : {}),
         ...(lead.campaign_name ? { campaign_name: String(lead.campaign_name) } : {}),
         ...(lead.ad_id != null ? { ad_id: String(lead.ad_id) } : {}),
@@ -182,7 +189,10 @@ export async function processSubmission(id: string) {
       };
       await db.leadSubmission.updateMany({
         where: { id, status: 'processing', claimToken },
-        data: { payload: enrichedPayload },
+        data: {
+          payload: enrichedPayload,
+          ...(metaCreatedAt ? { createdAt: metaCreatedAt } : {}),
+        },
       });
 
       const campaignId = lead.campaign_id != null ? String(lead.campaign_id) : null;
@@ -205,7 +215,7 @@ export async function processSubmission(id: string) {
       const owned = await tx.leadSubmission.updateMany({ where: { id, status: 'processing', claimToken }, data: { status: 'processed', error: null } });
       if (!owned.count) return;
       const lead = await createEnquiry(tx, submission.organizationId, submission.connection.provider, enquiry, {
-        connectionId: submission.connectionId, receivedAt: submission.createdAt,
+        connectionId: submission.connectionId, receivedAt,
       });
       await tx.leadSubmission.update({ where: { id }, data: { leadId: lead.id } });
       await tx.auditLog.create({ data: { organizationId: submission.organizationId, actorType: 'webhook', action: 'lead.import', targetType: 'Lead', targetId: lead.id, metadata: { submissionId: id, assignedToId: lead.assignedToId } } });
@@ -230,13 +240,27 @@ export async function processSubmission(id: string) {
   }
 }
 
-export async function receiveSubmission(connection: { id: string; organizationId: string }, externalId: string, payload: Prisma.InputJsonValue) {
+export async function receiveSubmission(
+  connection: { id: string; organizationId: string },
+  externalId: string,
+  payload: Prisma.InputJsonValue,
+  receivedAt?: Date
+) {
   return db.$transaction(async tx => {
     // Lock the connection before Prisma's read/create upsert. Empty updates can
     // otherwise race on the unique key rather than using a native SQL upsert.
     await tx.leadConnection.update({ where: { id: connection.id }, data: { lastReceivedAt: new Date() } });
-    const row = await tx.leadSubmission.upsert({ where: { connectionId_externalId: { connectionId: connection.id, externalId } },
-      create: { organizationId: connection.organizationId, connectionId: connection.id, externalId, payload }, update: {} });
+    const row = await tx.leadSubmission.upsert({
+      where: { connectionId_externalId: { connectionId: connection.id, externalId } },
+      create: {
+        organizationId: connection.organizationId,
+        connectionId: connection.id,
+        externalId,
+        payload,
+        ...(receivedAt && !Number.isNaN(receivedAt.getTime()) ? { createdAt: receivedAt } : {}),
+      },
+      update: {},
+    });
     return row;
   });
 }

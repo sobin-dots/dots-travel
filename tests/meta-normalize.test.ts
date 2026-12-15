@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { formatLeadIntakeError, normalizeMeta } from '@/lib/lead-intake/normalize';
+import {
+  formatLeadIntakeError,
+  isDummyMetaValue,
+  normalizeMeta,
+  parseMetaTimestamp,
+} from '@/lib/lead-intake/normalize';
 
 describe('Meta lead normalization and human-readable error formatting', () => {
   it('maps custom Meta field keys such as mobile_number, whatsapp_number, work_email, and your_name', () => {
@@ -102,5 +107,19 @@ describe('Meta lead normalization and human-readable error formatting', () => {
       { code: 'custom', path: [], message: 'A phone number or email is required' },
     ]);
     expect(formatLeadIntakeError(legacyJson)).toBe('A phone number or email is required');
+  });
+
+  it('parses Meta ISO +0000, Unix seconds, and slash timestamps and identifies dummy values', () => {
+    expect(parseMetaTimestamp('2026-12-10T15:30:00+0000')?.toISOString()).toBe(
+      '2026-12-10T15:30:00.000Z'
+    );
+    expect(parseMetaTimestamp(1796916600)?.toISOString()).toBe('2026-12-10T15:30:00.000Z');
+    const slashDate = parseMetaTimestamp('4/3/2024');
+    expect(slashDate).not.toBeNull();
+    expect(slashDate?.getFullYear()).toBe(2024);
+    expect(parseMetaTimestamp('not-a-date')).toBeNull();
+
+    expect(isDummyMetaValue('<test lead: dummy data for PHONE>')).toBe(true);
+    expect(isDummyMetaValue('+919876543210')).toBe(false);
   });
 });

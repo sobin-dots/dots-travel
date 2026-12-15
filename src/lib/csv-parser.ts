@@ -56,7 +56,7 @@ export function normalizePhoneNumber(raw: string, defaultCountryCode = '+91'): s
  * Parses raw CSV text into a 2D array of string cells according to RFC 4180.
  * Handles quoted fields with commas, newlines, and escaped quotes ("").
  */
-export function parseCSVText(csvContent: string): string[][] {
+export function parseCSVText(csvContent: string, delimiter = ','): string[][] {
   if (!csvContent) return [];
 
   // Remove UTF-8 Byte Order Mark (BOM) if present
@@ -80,7 +80,7 @@ export function parseCSVText(csvContent: string): string[][] {
         // Toggle quote state
         insideQuotes = !insideQuotes;
       }
-    } else if (char === ',' && !insideQuotes) {
+    } else if (char === delimiter && !insideQuotes) {
       // Cell delimiter
       currentRow.push(currentCell.trim());
       currentCell = '';
